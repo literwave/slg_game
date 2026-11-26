@@ -221,4 +221,31 @@ function T.report_nested_roundtrip()
 	assert(r._is_read == false)
 end
 
+function T.drain_ops_emits_field_delta_for_persisted_struct_and_full_for_new()
+	orm.drain()
+	-- 新建文档（未落库）：首次必须整包写 dat
+	key_seq = key_seq + 1
+	local fresh_key = key_seq
+	local fresh = orm.new("user_data", {_user_id = fresh_key, _name = "newbie"})
+	orm.bind(fresh, COL, fresh_key, false)
+	fresh._level = 2
+	local ops = orm.drain_ops()
+	assert(#ops == 1 and ops[1].op_type == "$set" and ops[1].field_str == "dat")
+	assert(ops[1].value._level == 2 and ops[1].value._name == "newbie")
+
+	-- 已落库后再改少量顶层字段与嵌套 map：只发脏顶层字段 patch，不出现数字路径段
+	fresh._exp = 99
+	fresh._res_tbl[1001] = 50
+	ops = orm.drain_ops()
+	assert(#ops == 1 and ops[1].op_type == "patch")
+	assert(ops[1].set_fields["dat._exp"] == 99)
+	assert(ops[1].set_fields["dat._res_tbl"]["1001"] == 50)
+	assert(ops[1].set_fields["dat._name"] == nil, "unchanged fields must not be resent")
+
+	-- 显式 orm.touch 仍退化为整包 dat
+	orm.touch(fresh)
+	ops = orm.drain_ops()
+	assert(#ops == 1 and ops[1].op_type == "$set" and ops[1].field_str == "dat")
+end
+
 return T

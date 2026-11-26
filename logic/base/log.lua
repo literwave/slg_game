@@ -46,7 +46,7 @@ local function format_msg(fmt, ...)
 	return table.concat(str_list, " ")
 end
 
-local SRC_PREFIX = "../logic/service/"
+local SRC_PREFIX = "../logic/"
 
 local function src_of(info)
 	local src = info and info.short_src or "?"
@@ -96,7 +96,7 @@ end
 
 -- 资源流水，一行一条，tab 分隔：
 -- 时间  user_id  id  变化量  变化后数量  reason_list(逗号分隔)
--- kind: diamond / res / item / hero，分别写 flow_<kind>_<日期>.log
+-- kind: diamond / res / item / hero，分别写 log/flow/<kind>_<日期>.log
 function _flow(kind, user_id, id, change, after, reason_list)
 	local reason_str = "-"
 	if reason_list and reason_list[1] then

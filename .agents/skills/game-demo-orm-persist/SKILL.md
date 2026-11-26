@@ -17,7 +17,7 @@ description: >-
 
 服务端是本仓库 `slg_game`。客户端项目是 [slg_game_client](https://github.com/literwave/slg_game_client)（Cocos Creator 3.8.8）。协议和导表在子模块 `game_common`，客户端读同一份协议，不要在这边改。
 
-玩家协议进 `logic/service/agent`。`global.lua` 里挂上的模块才生效。
+玩家协议进 `logic/game/service/agent`。`global.lua` 里挂上的模块才生效。
 
 | 模块 | 全局 | 功能 | 协议 |
 |------|------|------|------|

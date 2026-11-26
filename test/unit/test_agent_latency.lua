@@ -29,7 +29,7 @@ local function run(wait_ticks, work_ticks, fail, stale)
             if fail then error("test failure") end
         end},
     }, {__index = _G})
-    assert(loadfile("logic/service/agent/agent.lua", "t", env))()
+    assert(loadfile("logic/game/service/agent/agent.lua", "t", env))()
     dispatch.client(0, 0, 99, string.pack(">I2I2", 2, 7), 123)
     return logs, called
 end

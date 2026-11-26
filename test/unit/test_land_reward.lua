@@ -109,11 +109,11 @@ local function fixture()
 			table.insert(f.pushes[name], packet)
 		end end}),
 	}
-	S.REWARD_MGR = load_module("logic/service/agent/module/reward/mgr.lua", S)
-	S.REPORT_MGR = load_module("logic/service/agent/module/report/mgr.lua", S)
+	S.REWARD_MGR = load_module("logic/game/service/agent/module/reward/mgr.lua", S)
+	S.REPORT_MGR = load_module("logic/game/service/agent/module/report/mgr.lua", S)
 	S.MARCH_PATH = load_module("common/march_path.lua", S)
-	S.MARCH_MGR = load_module("logic/service/agent/module/march/mgr.lua", S)
-	S.BATTLE_MGR = load_module("logic/service/agent/module/battle/mgr.lua", S)
+	S.MARCH_MGR = load_module("logic/game/service/agent/module/march/mgr.lua", S)
+	S.BATTLE_MGR = load_module("logic/game/service/agent/module/battle/mgr.lua", S)
 	f.S, f.user, f.troop = S, user, troop
 	return f
 end

@@ -20,7 +20,7 @@ local function summary(samples)
 end
 local function noop() end
 if mode == "nav" then
-    local source = arg[2] or "logic/service/world/module/map/mgr.lua"
+    local source = arg[2] or "logic/game/service/world/module/map/mgr.lua"
     local city_count, alliances = tonumber(arg[3] or "1000"), tonumber(arg[4] or "24")
     local navigation = require "navigation"
     local native_created = 0
@@ -76,14 +76,14 @@ if mode == "nav" then
     local cached=0;for _ in pairs(env.nav_of_alliance) do cached=cached+1 end
     print(string.format("mode=nav cities=%d alliances=%d native_created=%d cached=%d setup_ms=%.3f rss_kb=%d %s",city_count,alliances,native_created,cached,setup_ms,rss(),summary(samples)))
 elseif mode == "aoi" then
-    local source=arg[2] or "logic/service/world/module/aoi/mgr.lua"
+    local source=arg[2] or "logic/game/service/world/module/aoi/mgr.lua"
     local static_count,movers=tonumber(arg[3] or "100000"),tonumber(arg[4] or "100")
     local now=0
     local fake_skynet={getenv=noop,timeout=noop,fork=noop,send=noop,error=error}
     local march=load_env("common/march_path.lua")
     local data={TROOP_STATE={MARCH=1,STAY=2,SIEGE=4},ENTITY_TYPE={CITY=1,TROOP=2,ALLIANCE_CITY=5},
         TARGET_TYPE=dofile("game_common/server/enum/TargetTypeEnum.lua")}
-    local encounter=load_env("logic/service/world/module/encounter/mgr.lua",{MARCH_PATH=march,DATA_COMMON=data})
+    local encounter=load_env("logic/game/service/world/module/encounter/mgr.lua",{MARCH_PATH=march,DATA_COMMON=data})
     local env=load_env(source,{require=function(name) if name=="skynet" then return fake_skynet end return require(name) end,
         CONST=load_env("logic/define/const.lua"),MARCH_PATH=march,DATA_COMMON=data,ENCOUNTER_MGR=encounter,
         TIME={now=function() return now end},agent_list={"unused"}})

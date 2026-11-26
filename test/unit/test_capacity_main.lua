@@ -33,7 +33,11 @@ local function aggregate(states)
         require=function(name)
             if name == "skynet" then return skynet end
             if name == "skynet.manager" then return true end
-            if name == "capacity_json" then return {encode=function(value) result=value; return "captured" end} end
+            if name == "cjson" then
+                return {new=function()
+                    return {encode_sparse_array=function() end, encode=function(value) result=value; return "captured" end}
+                end}
+            end
             return require(name)
         end,
         os={getenv=function(name) return settings[name] end, time=function() return 0 end},

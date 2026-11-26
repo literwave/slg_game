@@ -8,7 +8,8 @@ end
 -- Real agent handlers, troop methods, world dispatcher, city ledger and protobuf.
 -- Only RPC/clock/storage are isolated; a battle call is always a test failure.
 local function fixture(saved, troop_doc)
-    local F = {now=100, members={[9]=4,[10]=4}, writes={}, pushes={}, timers={}, starts={}, notices={}, parks=0, flushes=0}
+    local F = {now=100, members={[9]=4,[10]=4}, writes={}, pushes={}, timers={}, starts={}, notices={}, parks=0, flushes=0,
+        evictions={}, eviction_acks={}}
     local conf = {TeamCount=5, Durability=20000}
     local state = siege.new(conf); state.alliance_id, state.round = 4, 2
     F.saved = saved or {[501]=state}
@@ -16,7 +17,7 @@ local function fixture(saved, troop_doc)
     F.doc = doc
     local sky, dispatch, result = {}, nil, nil
     local shared = {
-        CONST={MARCH_STATE={MOVING=1,ARRIVED=2}, EVENT={ON_USER_LOGIN=1,ON_MARCH=2}},
+        CONST={MARCH_STATE={MOVING=1,ARRIVED=2}, BATTLE_RESULT={WIN=1}, EVENT={ON_USER_LOGIN=1,ON_MARCH=2}},
         DATA_COMMON={TARGET_TYPE=dofile('game_common/server/enum/TargetTypeEnum.lua'),
             TROOP_STATE=dofile('game_common/server/enum/TroopStateEnum.lua'), get_city_conf=function() return conf end,
             get_march_speed=function(kind) return kind==6 and 1.2 or kind==1 and 1 or .6 end},
@@ -37,7 +38,8 @@ local function fixture(saved, troop_doc)
                 if F.fail_db then error('db unavailable') end
                 return true
             end},
-        MAP_MGR={set_alliance_city_owner=function() end,alliance_cities={{id=501,x=12,y=0,city_type=4,level=5,name='试验关'}}},
+        MAP_MGR={set_alliance_city_owner=function() end,alliance_cities={{id=501,x=12,y=0,city_type=4,level=5,name='试验关',
+            attackEntrances={{x=14,y=0}}}}},
         ENCOUNTER_MGR={alliance_of=F.members, set_user_alliance=function(uid,aid) F.members[uid]=aid end},
         AOI_MGR={upsert_alliance_city=function() end, city_watchers=function() return {[77]=true} end,
             start_march=function(info) F.starts[#F.starts+1]=siege.copy(info); return not F.fail_start end,
@@ -61,13 +63,23 @@ local function fixture(saved, troop_doc)
     sky.register=function() end; sky.pack=table.pack; sky.ret=function(r) result=r end
     sky.localname=function() return '.world' end; sky.self=function() return 'agent' end
     sky.timeout=function(_,fn) F.timers[#F.timers+1]=fn end; sky.error=function() end
-    sky.send=function(_,_,cmd,uid,name,packet) F.pushes[#F.pushes+1]={name=name,packet=packet,uid=uid} end
+    sky.send=function(_,_,cmd,...)
+        local args={...}
+        if cmd=='city_evict_deploy' then F.evictions[#F.evictions+1]=args
+        elseif cmd=='ack_city_eviction' then
+            if F.fail_ack_send then error('ack delivery failed') end
+            F.eviction_acks[#F.eviction_acks+1]=args
+        else F.pushes[#F.pushes+1]={name=args[2],packet=args[3],uid=args[1]} end
+    end
     sky.call=function(service,_,cmd,...)
         local args={...}
         if service=='.world' then
             local reply=table.pack(F.world(cmd,...))
             if cmd=='arrive_redeploy' and F.after_arrival then
                 local hook=F.after_arrival; F.after_arrival=nil; hook()
+            end
+            if cmd=='start_march' and F.after_start then
+                local hook=F.after_start; F.after_start=nil; hook()
             end
             return table.unpack(reply,1,reply.n)
         end
@@ -76,10 +88,10 @@ local function fixture(saved, troop_doc)
         if cmd=='get_agent_list' then return {'agent'} end
         error('unexpected RPC '..cmd)
     end
-    shared.CITY_MGR=load_mod('logic/service/world/module/city/mgr.lua',shared)
+    shared.CITY_MGR=load_mod('logic/game/service/world/module/city/mgr.lua',shared)
     shared.CITY_MGR.init()
-    load_mod('logic/service/world/world.lua',shared)
-    local base=load_mod('logic/service/agent/module/troop/base.lua',shared).cls_troop
+    load_mod('logic/game/service/world/world.lua',shared)
+    local base=load_mod('logic/game/service/agent/module/troop/base.lua',shared).cls_troop
     if not doc._troops[1] then
         doc._troops[1]={_user_id=9,_troop_idx=1,_troop_state=0,_march_serial=0,_siege_city=0,_siege_seq=0,_siege_round=0,_redeploy_round=0,
             _pos_tbl={[0]={_hero_idx=1001,_soldier_cnt=100,_hurt_cnt=0}},
@@ -92,7 +104,7 @@ local function fixture(saved, troop_doc)
         get_fd_by_user_id=function() return 7 end,get_user_id_by_fd=function() return 9 end,
         sync_city_aoi=function() end,tell_me=function(_,notice) F.notices[#F.notices+1]=notice end}
     shared.TROOP_MGR={get_troop=function(_,idx) return idx==1 and troop end,get_user_troops=function() return {troop} end}
-    shared.MARCH_MGR=load_mod('logic/service/agent/module/march/mgr.lua',shared)
+    shared.MARCH_MGR=load_mod('logic/game/service/agent/module/march/mgr.lua',shared)
     shared.MARCH_MGR.__init__()
     F.C, F.S, F.troop = shared.CITY_MGR, shared, troop
     F.count=function() return F.C.info(501).cityInfo.deployCount end
@@ -244,7 +256,7 @@ function T.aoi_late_park_does_not_stop_a_newer_march()
         MARCH_PATH=load_mod('common/march_path.lua',{}), TIME={now=function() return 100 end}, agent_list={},
         ENCOUNTER_MGR={unindex=function() end,index_at=function() end,touch=function() end,clear_flee=function() end},
         require=function(name) if name=='skynet' then return {getenv=function() return nil end} end; return require(name) end}
-    local aoi=load_mod('logic/service/world/module/aoi/mgr.lua',shared)
+    local aoi=load_mod('logic/game/service/world/module/aoi/mgr.lua',shared)
     assert(aoi.start_march({user_id=9,troop_idx=1,target_type=4,serial=2,
         path={{_x=12,_y=0},{_x=24,_y=0}},start_time=100,end_time=120}))
     aoi.park_troop(9,1,12,0,1)
@@ -288,6 +300,82 @@ function T.deployment_arrival_waits_for_snapshot_ack_before_world_ledger()
     assert(#f.pushes==previous_pushes)
     assert(coroutine.resume(co) and coroutine.status(co)=='dead')
     assert(f.count()==1 and f.parks==1 and #f.pushes>previous_pushes)
+end
+
+local function capture_with_deployment(f)
+    f.order(); f.arrive()
+    local old=f.troop:get_march_info()
+    f.C.states[501].team_left, f.C.states[501].durability=0,1
+    f.members[10]=0
+    local receipt=f.C.attack(501,{uid=10,troop_idx=1,seq=1,city_round=2,pos={x=14,y=0},name='independent',
+        side={units={{pos=1,soldier=100}}}})
+    assert(receipt.breached and not receipt.captured and #f.evictions==1 and f.count()==0)
+    return old,f.evictions[1]
+end
+
+function T.city_capture_evicts_online_and_offline_deployments_without_waiting_for_ack()
+    for _,offline in ipairs({false,true}) do
+        local f=fixture(); local old,notice=capture_with_deployment(f)
+        if offline then
+            local user=f.S.USER_MGR.try_init_user(9)
+            user.get_fd=function() return nil end
+            f.S.USER_MGR.get_fd_by_user_id=function() return nil end
+        end
+        f.troop._data._siege_city,f.troop._data._siege_seq=501,old.serial
+        f.S.MAP_MGR.find_march_path=function() error('eviction must return in a direct line') end
+        assert(f.S.MARCH_MGR.on_city_eviction(table.unpack(notice)))
+        assert(f.troop:get_target_type()==1 and f.troop:get_march_state()==1)
+        assert(f.troop._data._march_serial==old.serial+1 and #f.eviction_acks==1)
+        assert(f.troop._data._siege_city==501, 'old battle receipt is deferred; no synchronous city lock wait')
+        assert(f.C.states[501].outbox['2'].evictions['9:1'], 'player returns before the asynchronous ACK is consumed')
+        f.world('ack_city_eviction',table.unpack(f.eviction_acks[1])); f.C.retry_rewards()
+        assert(not next(f.C.states[501].outbox))
+    end
+end
+
+function T.eviction_retries_start_or_ack_failure_without_restarting_a_new_order()
+    local f=fixture(); local old,notice=capture_with_deployment(f)
+    f.fail_start=true
+    assert(not f.S.MARCH_MGR.on_city_eviction(table.unpack(notice)))
+    assert(f.troop:get_target_type()==6 and f.troop._data._march_serial==old.serial and #f.eviction_acks==0)
+    f.fail_start=false; f.fail_ack_send=true
+    assert(not pcall(f.S.MARCH_MGR.on_city_eviction,table.unpack(notice)))
+    assert(f.troop:get_target_type()==1 and f.troop._data._march_serial==old.serial+1)
+    f.fail_ack_send=false
+    f.order(4,0,{x=24,y=0})
+    local current=f.troop._data._march_serial
+    assert(f.S.MARCH_MGR.on_city_eviction(table.unpack(notice)))
+    assert(f.troop:get_target_type()==4 and f.troop:get_end_pos()==24 and f.troop._data._march_serial==current)
+    f.world('ack_city_eviction',table.unpack(f.eviction_acks[1]))
+    assert(not next(f.C.states[501].outbox['2'].evictions))
+end
+
+function T.eviction_snapshot_ack_and_late_world_response_preserve_newer_serial()
+    local f=fixture(); local old,notice=capture_with_deployment(f)
+    f.snapshot=function() coroutine.yield('snapshot_ack') end
+    local co=coroutine.create(function() assert(f.S.MARCH_MGR.on_city_eviction(table.unpack(notice))) end)
+    local ok,why=coroutine.resume(co); assert(ok and why=='snapshot_ack' and #f.eviction_acks==0)
+    ok,why=coroutine.resume(co); assert(ok and why=='snapshot_ack' and #f.eviction_acks==0)
+    assert(coroutine.resume(co) and coroutine.status(co)=='dead' and #f.eviction_acks==1)
+    local g=fixture(); local _,pending=capture_with_deployment(g)
+    g.fail_start=true
+    g.after_start=function() g.fail_start=false; g.order(4,0,{x=24,y=0}) end
+    assert(g.S.MARCH_MGR.on_city_eviction(table.unpack(pending)))
+    assert(g.troop:get_target_type()==4 and g.troop:get_end_pos()==24,
+        'failed old start reply must not roll back a newer command after RPC yields')
+end
+
+function T.stale_eviction_round_cannot_recall_new_deployment_and_ack_write_retries()
+    local f=fixture(); local old,notice=capture_with_deployment(f)
+    f.troop._data._redeploy_round=3
+    assert(f.S.MARCH_MGR.on_city_eviction(table.unpack(notice)))
+    assert(f.troop:get_target_type()==6 and f.troop._data._march_serial==old.serial, 'round mismatch is stale even at same serial')
+    f.fail_db=true
+    assert(not pcall(f.world,'ack_city_eviction',table.unpack(f.eviction_acks[1])))
+    assert(f.C.pending[501], 'failed world ACK persistence remains pending')
+    f.fail_db=false
+    f.C.retry_rewards()
+    assert(not f.C.pending[501] and not next(f.C.states[501].outbox))
 end
 
 return T

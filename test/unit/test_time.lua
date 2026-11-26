@@ -15,7 +15,7 @@ local function load_user(time)
 	local env = setmetatable({}, {__index = _G})
 	env.TIME = time
 	env.cls_object = {Inherit = function() return {} end}
-	assert(loadfile("logic/service/agent/module/user/base.lua", "t", env))()
+	assert(loadfile("logic/game/service/agent/module/user/base.lua", "t", env))()
 	local data = {_login_time = 0, _login_days = 0, _week_login_days = 0, _day_online_sec = 0}
 	return setmetatable({_data = data}, {__index = env.cls_user}), data
 end

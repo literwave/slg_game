@@ -3,7 +3,7 @@
 
 return {
     ["schemaVersion"] = 2,
-    ["mapRevision"] = "1c8ed4a2ba578b508fb3b83bff95e3d575ca453d59330258a14ea54413150d5e",
+    ["mapRevision"] = "e3afbaac3c0c6707cad59b20ec2bab453f9dfe43ab60ed6b8ab2308752919293",
     ["width"] = 1000,
     ["height"] = 1000,
     ["topologyVersion"] = 2,
@@ -16,7 +16,7 @@ return {
     ["fixedInnerResourceCount"] = 658,
     ["resourceLayoutVersion"] = 3,
     ["files"] = {
-        ["campaign-map.lua"] = "fa544536a0ecaea89fd27ecfb501137426935f4e4ff14be51f7cad6a199da309",
+        ["campaign-map.lua"] = "7ece53139d16b03fb7c080b40f460e519eb0a6b2bd582c691abfb29c86fa297c",
         ["mapRes_0.lua"] = "eeed8113f9b7b08794e842a027786a533878c1607ec88e61d7d69cd86fc95ccd",
         ["terrain.lua"] = "c2e2c39fa833b36e710d9422af2a5784d969b999d9790906dced429c024fde8d"
     }

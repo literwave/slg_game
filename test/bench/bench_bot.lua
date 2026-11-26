@@ -155,7 +155,10 @@ local function run_bot(idx)
 		local kind, body = request(ws, {"c2s_user_base_info", "s2c_user_base_info", nil, true})
 		if kind == "ok" and (not body.sex or body.sex == 0) then
 			local name = string.format("b%d", idx)
-			kind, err = request(ws, {"c2s_user_create", "s2c_user_create", {name = name, sex = 1}}, true)
+			local offers = assert(body.birthZones)
+			local key = offers[(idx - 1) % #offers + 1].key
+			kind, err = request(ws, {"c2s_user_create", "s2c_user_create", {name = name, sex = 1, birthZone = key}, true}, true)
+			if kind == "ok" and err.name ~= name then kind, err = "reject", err.result end
 			if kind == "reject" then
 				kind, err = nil, "create: " .. tostring(err)
 			end

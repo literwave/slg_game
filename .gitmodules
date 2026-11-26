@@ -14,3 +14,6 @@
 [submodule "vendor/lua-zset"]
 	path = vendor/lua-zset
 	url = https://github.com/xjdrew/lua-zset.git
+[submodule "vendor/lua-cjson"]
+	path = vendor/lua-cjson
+	url = https://github.com/openresty/lua-cjson.git

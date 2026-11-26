@@ -5,7 +5,7 @@ datadir = "../game_common/server/res/"
 
 preload = "../common/preload.lua"
 
-luaservice = skynetdir.."service/?.lua;"..workdir.."service/?.lua;"..skynetdir.."../start_up/?.lua;"..workdir.. "service/?/?.lua;"
+luaservice = skynetdir.."service/?.lua;"..workdir.."game/service/?.lua;"..workdir.."common/service/?.lua;"..skynetdir.."../start_up/?.lua;"..workdir.."game/service/?/?.lua;"..workdir.."common/service/?/?.lua;"
 
 lualoader = skynetdir .. "lualib/loader.lua"
 lua_path = skynetdir.."lualib/?.lua;"..skynetdir.."lualib/?/init.lua;"..rootdir.."lualib/?.lua;"..rootdir.."lualib/?/init.lua;"..rootdir.."vendor/slg-navigation/?.lua;"..rootdir.."vendor/lua-zset/?.lua;"..workdir.."base/?.lua;"..datadir.."?.lua;";
@@ -50,12 +50,21 @@ mongodb_host = "127.0.0.1"
 mongodb_port = "27017"
 mongodb_user = ""
 mongodb_password = ""
+mongodb_pool_size = 4     -- .mongodb 并发分片连接数（按文档路由保序，另配 1 条独立读连接）
+mongodb_slow_ms = 50      -- 慢操作日志阈值（毫秒）
+mongo_flush_delay = 50    -- 脏数据合批刷盘窗口（tick，50=500ms）
+mongo_flush_cd = 50       -- 周期兜底刷盘间隔（tick）
+mongo_batch_limit = 128   -- 单轮后台刷盘最大文档数
 
 
--- redis etc
+-- redis etc（单服登录缓存；多机部署时可单独设置 global_redis_* 指向全局共享服务发现 Redis）
 redis_host = "127.0.0.1"
 redis_port = 6379
 redis_password = ""
+-- global_redis_host = "127.0.0.1"
+-- global_redis_port = 6379
+-- global_redis_password = ""
+-- global_redis_db = 0
 
 -- 协议路径
 pbpath = rootdir .. "game_common/pb/"
@@ -91,6 +100,14 @@ https_port = 33023
 ------------ game相关 --------------
 game = "a"
 open_time = "2026-10-01 00:00:00"	-- 开服时间，活动按开服天数开放
+
+------------ 安全开关 --------------
+-- 生产环境务必保持 gm_enabled = 0、gm_allow_code = 0，并修改 gm_sign_secret 与 slg_game_gm 保持一致
+gm_enabled = 1                 -- 本地测试服允许游戏内 GM 指令；正式服设 0
+gm_allow_code = 0              -- 禁止玩家通过 GM code 执行任意服务端 Lua 代码
+gm_whitelist = ""              -- 非空时仅允许白名单账号或 user_id 使用 GM，逗号分隔，如 "admin,10001201"
+gm_sign_secret = "gm-sign-secret" -- GM 后台 HTTP 接口 HMAC-SHA256 签名密钥（对应 slg_game_gm game.sign_secret）
+gm_sign_skew_sec = 300         -- GM 请求时间戳允许偏差秒数（防重放）
 
 ------------ 配置路径相关 --------------
 config_path = "../game_common/server/res/"

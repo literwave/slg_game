@@ -1,32 +1,16 @@
 local skynet = require "skynet"
 local cluster = require "skynet.cluster"
 
--- 从 config/clustername.lua 取 center 节点名（键以 center 开头）
-local function center_nodename()
-	local conf = {}
-	local path = assert(skynet.getenv("cluster"), "cluster config missing")
-	local f = assert(io.open(path))
-	local source = f:read("*a")
-	f:close()
-	assert(load(source, "@" .. path, "t", conf))()
-	for name, addr in pairs(conf) do
-		if type(name) == "string" and name:sub(1, 6) == "center" and type(addr) == "string" then
-			return name
-		end
-	end
-	error("no center node in " .. path)
-end
-
 skynet.start(function()
 	skynet.newservice("gamelog") -- save file not save db
 	LOG._debug("server start")
 	local nodename = (skynet.getenv("nodename") or "game") .. skynet.getenv("host_id")
-	cluster.open(nodename)
+	local c_addr, c_port = cluster.open(nodename)
 	LOG._debug("cluster open", nodename)
+	skynet.newservice("cluster_common", "game")
 
 	skynet.newservice("debug_console", skynet.getenv("console_port") or 8000)
 	skynet.newservice("load_xls") -- 配置进 sharedata，须先于业务服务
-	skynet.newservice("logind") -- login service
 	skynet.newservice("main_mongodb")
 	skynet.call(".mongodb", "lua", "start")
 	skynet.newservice("game_sid")
@@ -37,7 +21,7 @@ skynet.start(function()
 		port = skynet.getenv("gate_port"),
 	})
 	-- -- control hot update or stop srv
-	skynet.newservice("mcs") -- http服务
+	skynet.newservice("mcs")     -- http服务
 	skynet.newservice("gameserver") -- gameserver can get all userId
 	skynet.newservice("mail")
 	skynet.newservice("world")
@@ -47,8 +31,19 @@ skynet.start(function()
 		skynet.newservice("battle", i)
 	end
 	skynet.call(".mcs", "lua", "set_ready")
-	-- 向中心节点上报本服就绪；center 未起时 __nowaiting 下会丢掉，不阻塞启动
-	-- 这样上报肯定是不稳的，还是通过心跳吧，这样才能保证稳定
-	cluster.send(center_nodename(), ".center", "lua", "set_ready", nodename)
+	-- 对外公布给登录服/客户端的网关主机：测试/正式环境请配置 gate_public_host（公网 IP 或域名），
+	-- 未配置时回退到 gate_address（本地联调）
+	local gate_host = skynet.getenv("gate_public_host") or skynet.getenv("gate_address") or "127.0.0.1"
+	skynet.call(".cluster_common", "lua", "start_heartbeat", {
+		nodename = nodename,
+		role = skynet.getenv("nodename") or "game",
+		server_id = tonumber(skynet.getenv("host_id")),
+		cluster_addr = c_addr and c_port and string.format("%s:%s", c_addr, c_port) or nil,
+		gate_addr = string.format("%s:%s", gate_host, skynet.getenv("gate_port") or ""),
+		gm_addr = skynet.getenv("gm_addr") or
+			string.format("http://%s:%s", gate_host == "0.0.0.0" and "127.0.0.1" or gate_host,
+				skynet.getenv("http_port") or "33023"),
+		open_time = skynet.getenv("open_time"),
+	})
 	skynet.exit()
 end)

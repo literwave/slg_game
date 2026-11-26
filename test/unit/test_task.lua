@@ -1,7 +1,7 @@
 -- task/mgr.lua：状态类条件接取时 get 当前值，累加类条件从 0 开始按事件增量加
 -- 依赖都换成假的，只加载 mgr.lua 本身
 
-local MGR_FILE = "logic/service/agent/module/task/mgr.lua"
+local MGR_FILE = "logic/game/service/agent/module/task/mgr.lua"
 
 local MAIN_LOTTERY = 1001
 local MAIN_BUILD = 1002

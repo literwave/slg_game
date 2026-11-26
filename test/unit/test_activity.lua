@@ -1,6 +1,6 @@
 -- 活动只回列表请求：activityId、state、startTime、endTime
 
-local MGR_FILE = "logic/service/agent/module/activity/mgr.lua"
+local MGR_FILE = "logic/game/service/agent/module/activity/mgr.lua"
 
 local function setup()
 	local env = setmetatable({}, {__index = _G})

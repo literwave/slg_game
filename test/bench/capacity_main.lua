@@ -1,6 +1,7 @@
 local skynet = require "skynet"
 require "skynet.manager"
-local json = require "capacity_json"
+local json = require("cjson").new()
+json.encode_sparse_array(true, 1, 0)
 local function env(name, default) local value = os.getenv(name); return value and (tonumber(value) or value) or default end
 local conf = {users = env("BENCH_USERS", 20), duration = env("BENCH_DURATION", 30), ramp = env("BENCH_RAMP", 10),
     interval_ms = env("BENCH_INTERVAL_MS", 500), timeout_ms = env("BENCH_TIMEOUT_MS", 15000),

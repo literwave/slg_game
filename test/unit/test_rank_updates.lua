@@ -1,4 +1,4 @@
-local FILE = "logic/service/agent/module/activity/mgr.lua"
+local FILE = "logic/game/service/agent/module/activity/mgr.lua"
 local T = {}
 
 local function setup()
@@ -193,10 +193,10 @@ function T.real_lottery_and_rewards_reply_before_deferred_rank_work()
     M.table = setmetatable({deepcopy = function(value)
         local result = {}; for k,v in pairs(value) do result[k] = v end; return result
     end}, {__index = table})
-    assert(loadfile("logic/service/agent/module/reward/mgr.lua", "t", M))()
+    assert(loadfile("logic/game/service/agent/module/reward/mgr.lua", "t", M))()
     M.REWARD_MGR = {reward_user = M.reward_user}
     M.for_caller.s2c_user_lottery = function(_, value) s.draw_result = value end
-    assert(loadfile("logic/service/agent/module/lottery/lottery.lua", "t", M))()
+    assert(loadfile("logic/game/service/agent/module/lottery/lottery.lua", "t", M))()
     M.__init__()
     M.for_maker.c2s_user_lottery(9, {useLotteryTimes = 10})
     assert(s.draw_result and #s.draw_result.rewardList == 10 and s.user.times == 10)
@@ -234,7 +234,7 @@ function T.real_disconnect_snapshots_before_build_logout_unbinds()
     assert(not s.listeners[M.CONST.EVENT.ON_USER_LOGOUT], "rank cleanup must not depend on unordered events")
     s.available = false
     local build = setmetatable({}, {__index = M})
-    assert(loadfile("logic/service/agent/module/build/mgr.lua", "t", build))()
+    assert(loadfile("logic/game/service/agent/module/build/mgr.lua", "t", build))()
     build.all_user_build_tbl[1] = {}
     M.MONGO_SLAVE.flush = function() return true end
     M.MONGO_SLAVE.flush_snapshot = function() s.saved = true; return true end
@@ -246,7 +246,7 @@ function T.real_disconnect_snapshots_before_build_logout_unbinds()
         assert(M.rank_pending[1].values[2].score == 5, "rank snapshot must precede document cleanup")
         build.on_user_logout(uid)
     end}}, {__index = M})
-    assert(loadfile("logic/service/agent/module/user/mgr.lua", "t", users))()
+    assert(loadfile("logic/game/service/agent/module/user/mgr.lua", "t", users))()
     M.USER_MGR = users
     users.all_user_tbl[1] = s.user
     users.fd_to_user_id[9], users.user_id_to_fd[1] = 1, 9

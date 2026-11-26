@@ -22,6 +22,7 @@ local function fixture()
             if F.disconnect then F.online = false end
             if F.throw then error('world unavailable') end
             if F.blocked then return nil end
+            if F.stationary then return {{_x=args[2],_y=args[3]},{_x=args[2],_y=args[3]}} end
             return {{_x = args[2], _y = args[3]}, {_x = args[2] + 1, _y = args[3] + 1}}
         end}
     local shared = {require = function(name) if name == 'skynet' then return sky end; return require(name) end,
@@ -34,7 +35,7 @@ local function fixture()
         for_maker = {}, for_caller = {s2c_req_march_route = function(fd, reply)
             assert(fd == 7); F.replies[#F.replies + 1] = reply end}}
     shared.MARCH_PATH = load_mod('common/march_path.lua', {})
-    local mod = load_mod('logic/service/agent/module/march/mgr.lua', shared); mod.__init__()
+    local mod = load_mod('logic/game/service/agent/module/march/mgr.lua', shared); mod.__init__()
     F.request = function(packet) shared.for_maker.c2s_req_march_route(7, packet or {
         troopIdx = 2, targetType = 4, targetPos = {x = 40, y = 50}}) end
     return F
@@ -52,6 +53,13 @@ function T.redeploy_preview_is_twice_normal_speed()
     local f = fixture(); f.request(); local normal = f.replies[1].costTime
     f.request({troopIdx=2,targetType=6,targetPos={x=40,y=50}})
     assert(math.abs(f.replies[2].costTime * 2 - normal) < 1e-8)
+end
+function T.stationary_siege_preview_keeps_two_points_and_zero_cost_without_mutation()
+    local f = fixture(); f.state, f.troop_state, f.stationary = 2, 2, true
+    f.request({troopIdx=2,targetType=5,targetPos={x=12,y=23}})
+    local reply = f.replies[1]
+    assert(#f.calls == 1 and #reply.path == 2 and reply.costTime == 0)
+    for _, point in ipairs(reply.path) do assert(point.x == 12 and point.y == 23) end
 end
 function T.invalid_target_or_foreign_troop_does_not_pathfind()
     for _, packet in ipairs({{troopIdx=99,targetType=4,targetPos={x=1,y=1}},
@@ -87,22 +95,27 @@ function T.city_preview_uses_same_approach_as_dispatch_and_enforces_ownership()
         if name == 'skynet.queue' then return function() return function(fn) return fn() end end end
         return require(name)
     end, DATA_COMMON = {TARGET_TYPE = {ATTACK_CITY = 5, REDEPLOY = 6}},
-        cities = {[501] = {id=501,x=40,y=50,radius=3}}, states = {[501] = {alliance_id=0,round=1}},
+        cities = {[501] = {id=501,x=40,y=50,radius=3,attackEntrances={{x=36,y=50},{x=44,y=50}}}},
+        states = {[501] = {alliance_id=0,round=1}},
         LOG = {_debug = function() end}, dofile = function() end,
-        MAP_MGR = {find_city_approach = function(uid,sx,sy,city)
-            assert(uid == 9 and sx == 10.25 and sy == 21.75 and city.radius == 3)
-            approach_calls = approach_calls + 1; return {{_x=sx,_y=sy},{_x=36,_y=50}}
+        MAP_MGR = {find_city_approach = function(uid,sx,sy,city,ex,ey)
+            assert(uid == 9 and sx == 10.25 and sy == 21.75 and city.radius == 3 and ex==36 and ey==50)
+            approach_calls = approach_calls + 1; return {{_x=sx,_y=sy},{_x=ex,_y=ey}}
         end, find_march_path = function() ordinary_calls = ordinary_calls + 1; return {{_x=10,_y=20},{_x=40,_y=50}} end}}
-    shared.CITY_MGR = load_mod('logic/service/world/module/city/mgr.lua', shared)
-    load_mod('logic/service/world/world.lua', shared)
-    dispatch(1,0,'find_march_route',9,10.25,21.75,40,50,5)
+    shared.CITY_MGR = load_mod('logic/game/service/world/module/city/mgr.lua', shared)
+    load_mod('logic/game/service/world/world.lua', shared)
+    dispatch(1,0,'find_march_route',9,10.25,21.75,36,50,5)
     assert(result[2]._x == 36 and approach_calls == 1 and ordinary_calls == 0, 'preview must stop outside walls')
-    dispatch(1,0,'find_city_march_path',9,10.25,21.75,501)
+    dispatch(1,0,'find_city_march_path',9,10.25,21.75,501,36,50,1)
     assert(result[2]._x == 36 and approach_calls == 2, 'preview and dispatch must share approach')
-    dispatch(1,0,'find_march_route',9,10.25,21.75,41,50,5); assert(result == nil, 'unknown center')
-    alliance = 0; dispatch(1,0,'find_march_route',9,10.25,21.75,40,50,5); assert(result == nil, 'no alliance')
+    dispatch(1,0,'find_march_route',9,10.25,21.75,40,50,5); assert(result == nil, 'center is not an entrance')
+    dispatch(1,0,'find_city_march_path',9,10.25,21.75,501,36,50,2); assert(result == nil, 'stale ownership round')
+    dispatch(1,0,'find_city_march_path',9,10.25,21.75,501,36,49,1); assert(result == nil, 'unconfigured outer tile')
+    alliance = 0; dispatch(1,0,'find_march_route',9,10.25,21.75,36,50,5); assert(result, 'independent player may attack neutral city')
     alliance = 4; shared.states[501].alliance_id = 4
-    dispatch(1,0,'find_march_route',9,10.25,21.75,40,50,5); assert(result == nil, 'own alliance city')
+    dispatch(1,0,'find_march_route',9,10.25,21.75,36,50,5); assert(result == nil, 'own alliance city')
+    alliance = 0; dispatch(1,0,'find_march_route',9,10.25,21.75,36,50,5); assert(result, 'independent player may attack owned city')
+    alliance = 4
     dispatch(1,0,'find_march_route',9,10.25,21.75,40,50,4); assert(ordinary_calls == 1)
     dispatch(1,0,'find_march_route',9,10.25,21.75,40,50,6); assert(ordinary_calls == 2)
     dispatch(1,0,'find_redeploy_path',9,10.25,21.75,501,1); assert(ordinary_calls == 3)
@@ -119,6 +132,54 @@ function T.return_preview_is_direct_even_when_navigation_has_no_route()
     assert(r.path[1].x==10.25 and r.path[1].y==21.75, 'retain current fractional position')
     assert(r.path[2].x==10 and r.path[2].y==20, 'server home overrides client coordinates')
     assert(math.abs(r.costTime-math.sqrt(.25^2+1.75^2))<1e-8)
+end
+
+function T.native_stationary_city_preview_and_dispatch_keep_identity_and_round_checks()
+    local result, dispatch, alliance = nil, nil, 0
+    local sky = {getenv=function() return nil end, call=function() return {id=alliance} end,
+        start=function(fn) fn() end, dispatch=function(_, fn) dispatch=fn end,
+        register=function() end, pack=function(value) return value end,
+        ret=function(value) result=value end}
+    local city = {id=501,x=40,y=50,radius=3,attackEntrances={{x=36,y=50},{x=44,y=50}}}
+    local shared = {require=function(name)
+        if name == 'skynet' or name == 'skynet.manager' then return sky end
+        if name == 'skynet.queue' then return function() return function(fn) return fn() end end end
+        return require(name)
+    end, DATA_COMMON={TARGET_TYPE={ATTACK_CITY=5,REDEPLOY=6}},
+        ENCOUNTER_MGR={alliance_of={}}, cities={[501]=city}, states={[501]={alliance_id=0,round=2}},
+        LOG={_debug=function() end}, dofile=function() end}
+    shared.MAP_MGR = load_mod('logic/game/service/world/module/map/mgr.lua', shared)
+    local map = shared.MAP_MGR
+    map.map_obj={get_width=function() return 80 end, get_height=function() return 80 end,
+        is_block=function() return false end}
+    map.terrain_obstacles, map.alliance_cities = {}, {city}
+    map.rebuild_city_navigation()
+    shared.CITY_MGR = load_mod('logic/game/service/world/module/city/mgr.lua', shared)
+    load_mod('logic/game/service/world/world.lua', shared)
+    dispatch(1,0,'find_march_route',9,36,50,36,50,5)
+    local preview = result
+    dispatch(1,0,'find_city_march_path',9,36,50,501,36,50,2)
+    local actual = result
+    assert(preview and actual, 'configured entrance same-origin native route: preview=' .. tostring(preview)
+        .. ', dispatch=' .. tostring(actual))
+    for _, path in ipairs({preview,actual}) do
+        assert(#path == 2)
+        for _, point in ipairs(path) do assert(point._x == 36 and point._y == 50) end
+    end
+    dispatch(1,0,'find_city_march_path',9,36,50,501,36,50,1)
+    assert(result == nil, 'old siege round must not gain a stationary shortcut')
+    dispatch(1,0,'find_march_route',9,40,50,40,50,5)
+    assert(result == nil, 'same-point city center remains blocked')
+    dispatch(1,0,'find_city_march_path',9,36,49,501,36,49,2)
+    assert(result == nil, 'ordinary same-point tile remains invalid')
+    shared.states[501].alliance_id, alliance = 4, 4
+    dispatch(1,0,'find_march_route',9,36,50,36,50,5)
+    assert(result == nil, 'own alliance cannot attack while standing at an entrance')
+    dispatch(1,0,'find_city_march_path',9,36,50,501,36,50,2)
+    assert(result == nil, 'formal dispatch also retains same-alliance rejection')
+    alliance = 0
+    dispatch(1,0,'find_city_march_path',9,36,50,501,36,50,2)
+    assert(result, 'independent attacker may restart against another alliance')
 end
 
 function T.protobuf_roundtrip_matches_new_contract()

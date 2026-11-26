@@ -60,7 +60,7 @@ function M.setup(rows)
         TIME = {os_bj_sec = function() return state.now end},
         MONGO_SLAVE = mongo,
     }, {__index = _G})
-    assert(loadfile("logic/service/activity/module/rank/mgr.lua", "t", env))()
+    assert(loadfile("logic/game/service/activity/module/rank/mgr.lua", "t", env))()
     env.__init__()
     state.mongo = mongo
     return env, state

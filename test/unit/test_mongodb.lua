@@ -17,7 +17,7 @@ local function setup(reply, collection)
 			return require(name)
 		end,
 	}, {__index = _G})
-	assert(loadfile("logic/service/main_mongodb/module/save/mongo_obj.lua", "t", env))()
+	assert(loadfile("logic/game/service/main_mongodb/module/save/mongo_obj.lua", "t", env))()
 	local obj = setmetatable({mongo_client = {getDB = function() return db end}}, {__index = env.cls_mongo_db})
 	return obj, calls
 end
@@ -77,7 +77,8 @@ function T.batch_reduces_round_trips_and_keeps_order()
 	assert(#calls == 3, "600 documents should use three writes, not 600")
 	local count = 0
 	for _, a in ipairs(calls) do
-		assert(a[1] == "update" and options(a).ordered == true)
+		-- 不同 _id 互不依赖，自动启用 ordered=false 提升服务端写入并发
+		assert(a[1] == "update" and options(a).ordered == false)
 		for _, encoded in ipairs(options(a).updates) do
 			count = count + 1
 			local op = bson.decode(encoded)
@@ -85,6 +86,22 @@ function T.batch_reduces_round_trips_and_keeps_order()
 		end
 	end
 	assert(count == 600)
+end
+
+function T.same_key_ops_in_batch_keep_ordered_true_and_merge_patches()
+	local obj, calls = setup()
+	obj:save_data("test", {users = {
+		{key = 1, op_type = "patch", set_fields = {["dat._level"] = 5}},
+		{key = 1, op_type = "patch", set_fields = {["dat._exp"] = 120}},
+		{key = 2, op_type = "$set", field_str = "dat", value = {a = 1}},
+		{key = 2, op_type = "$set", field_str = "dat.b", value = 2},
+	}})
+	assert(#calls == 1)
+	assert(options(calls[1]).ordered == true, "batch with duplicate _id must keep ordered=true")
+	local ups = options(calls[1]).updates
+	assert(#ups == 3, "two patches on key=1 should merge into one update")
+	local p1 = bson.decode(ups[1])
+	assert(p1.q._id == 1 and p1.u["$set"]["dat._level"] == 5 and p1.u["$set"]["dat._exp"] == 120)
 end
 
 function T.batch_byte_limit_and_insert_do_not_mutate_input()

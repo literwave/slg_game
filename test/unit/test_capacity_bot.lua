@@ -35,7 +35,12 @@ local function setup(options)
             end
             if name == "c2s_user_base_info" then
                 return "s2c_user_base_info", {sex = options.fresh and not options.old_account and 0 or 1,
+                    birthZones = {{key=2,name="徐州"}},
                     soldierInfo = {count = options.soldiers or 8000}, cityPos = {x = 500, y = 500}}
+            end
+            if name == "c2s_user_create" then
+                assert(s.last_body.birthZone == 2)
+                return "s2c_user_create", {name=s.last_body.name,cityPos={x=500,y=500}}
             end
             if name == "c2s_req_all_hero_base_info" then
                 local heroes = options.omit_earned_hero and s.hero_added and {{heroId = 7}} or s.heroes

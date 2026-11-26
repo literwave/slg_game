@@ -10,7 +10,7 @@ if not setfenv then -- Lua 5.2 or 5.3
 		until name == nil
 		return nil
 	end
-	getfenv = function (f)
+	getfenv = function(f)
 		if type(f) == "number" then
 			f = debug.getinfo(f + 1, 'f').func
 		end
@@ -20,7 +20,7 @@ if not setfenv then -- Lua 5.2 or 5.3
 			return _G
 		end
 	end
-	setfenv = function (f, t)
+	setfenv = function(f, t)
 		local level = findenv(f)
 		if level then debug.setupvalue(f, level, t) end
 		return f
@@ -38,7 +38,7 @@ function table.is_empty(lua_table)
 end
 
 if not table.maxn then
-	table.maxn = function (array)
+	table.maxn = function(array)
 		local cur_max
 		for idx in ipairs(array) do
 			if not cur_max then
@@ -67,14 +67,14 @@ function table.deepcopy(t, d)
 	local deep = d or 0
 	assert(deep <= 20)
 	local copy = {}
-	for k, v in pairs(t) do 
-		if type(v) ~= "table" then 
+	for k, v in pairs(t) do
+		if type(v) ~= "table" then
 			copy[k] = v
-		else 
-			copy[k] = table.deepcopy(v, deep + 1) 
-		end  
-	end  
-	return copy 
+		else
+			copy[k] = table.deepcopy(v, deep + 1)
+		end
+	end
+	return copy
 end
 
 function table.size(tbl)
@@ -92,13 +92,12 @@ function table.val_to_number(tbl)
 	return tbl
 end
 
-
 function string.split(input, delimiter)
 	input = tostring(input)
 	delimiter = tostring(delimiter)
-	if (delimiter=='') then return false end
-	local pos,arr = 0, {}
-	for st,sp in function() return string.find(input, delimiter, pos, true) end do
+	if (delimiter == '') then return false end
+	local pos, arr = 0, {}
+	for st, sp in function() return string.find(input, delimiter, pos, true) end do
 		table.insert(arr, string.sub(input, pos, st - 1))
 		pos = sp + 1
 	end
@@ -107,9 +106,9 @@ function string.split(input, delimiter)
 end
 
 function table2str(obj, indent)
-	indent = indent or 0 
+	indent = indent or 0
 	local str = ""
-	local indent_str = string.rep("\t", indent) 
+	local indent_str = string.rep("\t", indent)
 	if type(obj) ~= "table" then
 		return tostring(obj)
 	end
@@ -123,12 +122,12 @@ function table2str(obj, indent)
 		end
 	end
 	str = str .. indent_str .. "}"
-	
+
 	return str
 end
 
 function make_common_pto_tbl(k, v)
-	return { k = k, v = v}
+	return { k = k, v = v }
 end
 
 function rand_item_by_weight(tbl)
@@ -149,20 +148,15 @@ function rand_item_by_weight(tbl)
 	end
 end
 
-local id = 0
-local OPEN_DATE = 1704067200
-function get_id_by_user_id_and_timestamp(user_id)
-	id = id + 1
-	local sec = TIME.os_bj_sec() - OPEN_DATE
-	return sec * 100000 + id
-end
+-- 唯一 ID：时间 + 服务句柄 + 序列号，算法见 unique_id.lua
+-- 同节点内各服务（agent 等）句柄不同，所以不会互相冲突；重启后无需持久化
+local gen_unique_id = dofile("../logic/base/unique_id.lua").new({
+	now = function() return TIME.os_bj_sec() end,
+	worker = function() return require("skynet").self() end,
+})
 
-local srv_auto_id = 0
-function get_id_by_srv_id_and_timestamp()
-	srv_auto_id = srv_auto_id + 1
-	local sec = TIME.os_bj_sec() - OPEN_DATE
-	local server_id = GAME.get_server_id()
-	return server_id * 10000000000000 + sec * 10000 + (srv_auto_id % 10000)
+function get_unique_id()
+	return gen_unique_id()
 end
 
 EMPTY_TABLE = {}

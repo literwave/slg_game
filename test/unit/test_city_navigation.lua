@@ -12,7 +12,7 @@ local function fixture(w, h, obstacles, cities)
         return require(name)
     end}
     local env = setmetatable({}, {__index = function(_, k) return shared[k] or _G[k] end})
-    assert(loadfile('logic/service/world/module/map/mgr.lua', 't', env))()
+    assert(loadfile('logic/game/service/world/module/map/mgr.lua', 't', env))()
     env.map_obj = {get_width = function() return w end, get_height = function() return h end,
         is_block = function(_, index) return blocked[index] end}
     env.terrain_obstacles, env.alliance_cities = obstacles, cities
@@ -23,7 +23,8 @@ end
 local function gate_fixture()
     local terrain = {{9, 4}}
     for y = 0, 11 do if y < 4 or y > 6 then terrain[#terrain + 1] = {10, y} end end
-    local city = {id = 101, x = 10, y = 5, radius = 1}
+    local city = {id = 101, x = 10, y = 5, radius = 1,
+        attackEntrances = {{x = 8, y = 5}, {x = 12, y = 5}}}
     local env, shared = fixture(21, 12, terrain, {city})
     return env, shared, city
 end
@@ -66,11 +67,48 @@ end
 function T.siege_stays_on_reachable_side_from_both_directions()
     local m, _, city = gate_fixture()
     for _, origin in ipairs({2, 18}) do
-        local path = assert(m.find_city_approach(9, origin, 5, city))
+        local endpoint = origin < city.x and 8 or 12
+        local path = assert(m.find_city_approach(9, origin, 5, city, endpoint, 5))
+        assert(path[#path]._x == endpoint and path[#path]._y == 5)
         assert((origin < city.x) == (path[#path]._x < city.x))
         misses_city(path, city)
         assert(not m.find_march_path(9, 2, 5, 18, 5), 'finding an approach must not open the gate')
     end
+end
+
+function T.siege_rejects_unconfigured_and_unreachable_entrances_without_fallback()
+    local m, _, city = gate_fixture()
+    assert(not m.find_city_approach(9,2,5,city,8,4), "ordinary outside tile is not an entrance")
+    assert(not m.find_city_approach(9,2,5,city,10,5), "city center is blocked")
+    assert(not m.find_city_approach(9,2,5,city,12,5), "cannot silently choose the near entrance")
+    assert(not m.find_city_approach(9,2,5,city), "missing entrance is invalid")
+    local path = assert(m.find_city_approach(99,2,5,city,8,5))
+    misses_city(path,city)
+end
+
+function T.siege_can_restart_at_exact_configured_entrance_without_moving()
+    local m, _, city = gate_fixture()
+    local march = setmetatable({}, {__index = _G})
+    assert(loadfile('common/march_path.lua', 't', march))()
+    for _, uid in ipairs({9, 99}) do
+        for _, entry in ipairs(city.attackEntrances) do
+            local path = assert(m.find_city_approach(uid, entry.x, entry.y, city, entry.x, entry.y),
+                'a troop waiting at the configured entrance can attack again')
+            assert(#path == 2 and march.length(path) == 0)
+            assert(path[1] ~= path[2], 'endpoints must be independently owned values')
+            assert(march.march_seconds(path, .6) == 1, 'retain normal minimum march duration')
+            for _, now in ipairs({100, 100.5, 101}) do
+                local x, y = march.pos_at(path, 100, 101, now)
+                assert(x == entry.x and y == entry.y, 'zero-distance route must not shift the troop')
+            end
+        end
+    end
+    assert(not m.find_city_approach(99, 8, 4, city, 8, 4), 'ordinary same-point tile is not an entrance')
+    assert(not m.find_city_approach(99, 10, 5, city, 10, 5), 'same-point city center remains invalid')
+    assert(not m.find_city_approach(99, 8, 5, city, 12, 5), 'opposite entrance still requires a real route')
+    local direct = assert(m.find_march_path(99, 8, 5, 8, 5))
+    assert(#direct == 2 and march.length(direct) == 0, 'native navigation already supports stationary routes')
+    assert(not m.find_march_path(99, 2, 5, 18, 5), 'stationary siege must not open city navigation')
 end
 
 function T.departing_closed_city_does_not_leave_a_permanent_opening()
@@ -104,9 +142,46 @@ function T.real_tongguan_route_does_not_cross_uncaptured_walls()
     end
     assert(target.radius == 2, 'level 6 gate must cover the same 5x5 footprint as the client')
     assert(not m.find_march_path(9, 463, 331, 440, 331), 'uncaptured pass must not provide a route to the other region')
-    local path = assert(m.find_city_approach(9, 284, 149, target), 'owned Yumen pass still provides the approach')
+    local entrance
+    for _, pos in ipairs(target.attackEntrances) do if pos.x >= 449 then entrance = pos; break end end
+    assert(entrance, 'Tongguan must expose its east-side entrance')
+    local path = assert(m.find_city_approach(9, 284, 149, target, entrance.x, entrance.y), 'owned Yumen pass still provides the approach')
     misses_city(path, target)
     assert(path[#path]._x >= 449, 'approaching from Yumen must stop east of Tongguan, not behind the gate')
+end
+
+function T.every_configured_entrance_is_walkable_and_reached_exactly()
+    local campaign = dofile('res/map/campaign-map.lua')
+    local placements = siege.placements(campaign, dofile('game_common/server/res/City.lua'),
+        dofile('game_common/server/enum/CityTypeEnum.lua'), 5000000000000000, 1000)
+    local terrain = {}
+    for _, id in ipairs(dofile('res/map/terrain.lua').blockedCells) do terrain[#terrain+1] = {id%1000, id//1000} end
+    local m = fixture(1000,1000,terrain,placements)
+    local checked = 0
+    for _, city in ipairs(placements) do
+        for _, entry in ipairs(city.attackEntrances) do
+            assert(not m.nav_alone:is_obstacle(entry), city.name .. ' entrance overlaps blocked terrain or another city')
+            local stationary = assert(m.find_city_approach(99,entry.x,entry.y,city,entry.x,entry.y),
+                city.name .. ' entrance must allow another attack without moving away first')
+            assert(#stationary == 2 and stationary[1]._x == entry.x and stationary[1]._y == entry.y
+                and stationary[2]._x == entry.x and stationary[2]._y == entry.y)
+            local reached = false
+            for _, d in ipairs({{1,0},{-1,0},{0,1},{0,-1}}) do
+                local origin={x=entry.x+d[1],y=entry.y+d[2]}
+                if origin.x>=0 and origin.y>=0 and origin.x<1000 and origin.y<1000 and not m.nav_alone:is_obstacle(origin) then
+                    local path=m.find_city_approach(99,origin.x,origin.y,city,entry.x,entry.y)
+                    if path then
+                        assert(path[#path]._x==entry.x and path[#path]._y==entry.y)
+                        misses_city(path,city)
+                        reached=true; break
+                    end
+                end
+            end
+            assert(reached,city.name .. ' entrance has no walkable connection')
+            checked=checked+1
+        end
+    end
+    assert(checked==76 and #placements==28)
 end
 
 function T.alliance_cache_is_bounded_lru_and_reuses_native_buffers()

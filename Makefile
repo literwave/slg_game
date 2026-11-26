@@ -1,6 +1,6 @@
-# 编译 Skynet（submodule）、pbc protobuf.so、slg-navigation、cloudwu/aoi、xjdrew/lua-zset
+# 编译 Skynet（submodule）、pbc protobuf.so、slg-navigation、cloudwu/aoi、xjdrew/lua-zset、openresty/lua-cjson
 
-.PHONY: all linux macosx skynet protobuf navigation aoi zset clean
+.PHONY: all linux macosx skynet protobuf navigation aoi zset cjson clean
 
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Darwin)
@@ -32,10 +32,14 @@ ZSET_DIR := vendor/lua-zset
 ZSET_SO := $(LUACLIB)/skiplist/c.so
 ZSET_SRC := $(ZSET_DIR)/lua-skiplist.c $(ZSET_DIR)/skiplist.c
 
+CJSON_DIR := vendor/lua-cjson
+CJSON_SO := $(LUACLIB)/cjson.so
+CJSON_SRC := $(CJSON_DIR)/lua_cjson.c $(CJSON_DIR)/strbuf.c $(CJSON_DIR)/fpconv.c
+
 PBC_SRC := $(wildcard $(PBC_DIR)/src/*.c)
 PBC_LUA := $(PBC_DIR)/binding/lua53/pbc-lua53.c
 
-all: skynet protobuf navigation aoi zset
+all: skynet protobuf navigation aoi zset cjson
 
 linux macosx:
 	$(MAKE) all PLAT=$@
@@ -68,9 +72,15 @@ $(ZSET_SO): $(ZSET_SRC) $(ZSET_DIR)/skiplist.h
 	mkdir -p $(LUACLIB)/skiplist
 	$(CC) $(CFLAGS) $(SHARED) -o $@ $(ZSET_SRC) -I$(ZSET_DIR) -I$(LUA_INC) -lm
 
+cjson: $(CJSON_SO)
+
+$(CJSON_SO): $(CJSON_SRC) $(CJSON_DIR)/strbuf.h $(CJSON_DIR)/fpconv.h
+	mkdir -p $(LUACLIB)
+	$(CC) $(CFLAGS) $(SHARED) -o $@ $(CJSON_SRC) -I$(CJSON_DIR) -I$(LUA_INC)
+
 clean:
 	-$(MAKE) -C skynet cleanall
-	rm -f $(PROTOBUF_SO) $(NAV_SO) $(AOI_SO) $(ZSET_SO)
+	rm -f $(PROTOBUF_SO) $(NAV_SO) $(AOI_SO) $(ZSET_SO) $(CJSON_SO)
 
 # 静态地图工具。环境变量直接传给 Python，避免拼接命令行参数。
 # 默认只生成 build/maps/ 候选包，不改 res/map，不启动或重置世界。

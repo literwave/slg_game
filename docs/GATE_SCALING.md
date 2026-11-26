@@ -21,8 +21,8 @@ agent 池由 `.gated` 统一创建，所有 worker 共用。玩家按 `userId % 
 
 ## 还没做：跨进程、跨机器
 
-登录服从已注册的网关列表里随机挑一个（`common/slave_func.lua` 的 `try_get_gate_info`），但 `start_up/main_start.lua` 只启动一个 `.gated`，所以现在永远挑到它。
+当前登录选服由独立 `login-server`（`slg_game_gm`）通过全局共享 Redis 服务发现（`sd:live:*`）获取各区服的 `gate_addr` 并签发一次性 `ticket`；每个游戏服节点（如 `game120`）只启动一个 `.gated`，因此客户端直连对应区服唯一的网关地址。
 
-跨进程时每个进程一个 `.gated`、各自注册即可让登录服挑不同的地址，但 agent 池就不再共享：同一个玩家两次登录可能进不同进程的 agent，两份数据一起写。所以扩之前要先保证玩家固定落到同一个进程，例如按 `userId` 选进程，或者把 agent 单独部署、用 cluster 调用。
-
-用多端口加外部负载均衡（HAProxy 等）也是同样的前提：先固定玩家落点，再谈流量怎么分。
+如果未来单个区服需要跨进程部署多个网关节点（多 `.gated` 进程）：
+- 登录服可将同一 `server_id` 下的多个网关地址按负载均衡下发，或前置 Nginx/SLB 转发；
+- **关键前提**：跨进程后 `agent` 池不再共享内存，若同一玩家两次登录落到不同进程的 `agent` 会导致双份数据并发写冲突。因此扩展跨进程网关前，必须先将 `gated` 拆为无状态纯转发网关，并通过 Skynet Cluster 按 `userId` 固定路由到后端统一的 `agent` 节点。

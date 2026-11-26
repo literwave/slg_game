@@ -79,7 +79,7 @@ local function fixture(with_agent)
     }
     local function load_mod(name)
         local env = setmetatable({}, {__index = shared})
-        assert(loadfile("logic/service/agent/module/" .. name .. "/mgr.lua", "t", env))()
+        assert(loadfile("logic/game/service/agent/module/" .. name .. "/mgr.lua", "t", env))()
         return env
     end
     for _, name in ipairs({"hero", "item", "build", "troop", "task", "skill", "report"}) do
@@ -135,7 +135,7 @@ local function fixture(with_agent)
         shared.ID_TO_PTONAME, shared.ID_TO_PACK_NAME = {[7] = "c2s_test"}, {[7] = "Test"}
         shared.for_maker.c2s_test = function() end
         local env = setmetatable({}, {__index = shared})
-        assert(loadfile("logic/service/agent/agent.lua", "t", env))()
+        assert(loadfile("logic/game/service/agent/agent.lua", "t", env))()
         state.CMD = upvalue(state.dispatchers.lua, "CMD")
         state.RPC = upvalue(state.dispatchers.rpc, "RPC_CMD")
         state.queues = upvalue(upvalue(state.CMD.disconnect, "get_user_queue"), "user_queues")
@@ -358,7 +358,7 @@ local function offline_arrivals(s)
             set_arrived = function() doc.value = doc.value + 100; s.arrived = (s.arrived or 0) + 1 end}
     end
     local march = setmetatable({}, {__index = s.shared})
-    assert(loadfile("logic/service/agent/module/march/mgr.lua", "t", march))()
+    assert(loadfile("logic/game/service/agent/module/march/mgr.lua", "t", march))()
     s.shared.MARCH_MGR = march
 end
 
@@ -502,6 +502,25 @@ function T.shutdown_runs_accepted_zero_tick_followup_before_timer_fires()
     assert(s.continuation_runs == 1 and s.exited)
     s.timers[1].fn()
     assert(s.continuation_runs == 1 and count(s.queues) == 0)
+end
+
+function T.city_eviction_callback_uses_the_same_player_queue_as_new_orders()
+    local s = fixture(true)
+    s.add_user(1, 9)
+    local called, orders = 0, 0
+    s.shared.MARCH_MGR = {on_city_eviction = function(uid, city_id, round, idx, serial)
+        assert(uid == 1 and city_id == 501 and round == 2 and idx == 1 and serial == 7)
+        called = called + 1
+        coroutine.yield('eviction_persist')
+        return true
+    end}
+    s.shared.for_maker.c2s_test = function() orders = orders + 1 end
+    local evict = coroutine.create(function() assert(s.CMD.city_evict_deploy(1, 501, 2, 1, 7)) end)
+    local order = coroutine.create(function() s.client(9, 1) end)
+    resume(evict, 'eviction_persist'); resume(order, 'queue')
+    assert(called == 1 and orders == 0, 'a yielding eviction cannot be reentered by a new march')
+    resume(evict); resume(order)
+    assert(called == 1 and orders == 1 and count(s.queues) == 0)
 end
 
 return T

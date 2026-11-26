@@ -71,7 +71,8 @@ function load(col, key, cls_name)
 	if doc then
 		return doc, false
 	end
-	doc = core.new(cls_name, MONGO_SLAVE.common_load_single(col, key))
-	core.bind(doc, col, key)
+	local saved = MONGO_SLAVE.common_load_single(col, key)
+	doc = core.new(cls_name, saved)
+	core.bind(doc, col, key, saved ~= nil)
 	return doc, true
 end

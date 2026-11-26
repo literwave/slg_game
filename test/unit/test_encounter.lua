@@ -8,7 +8,7 @@ end
 
 local function load_encounter()
 	local env = setmetatable({MARCH_PATH = load_path(), DATA_COMMON = {TARGET_TYPE = dofile("game_common/server/enum/TargetTypeEnum.lua")}}, {__index = _G})
-	assert(loadfile("logic/service/world/module/encounter/mgr.lua", "t", env))()
+	assert(loadfile("logic/game/service/world/module/encounter/mgr.lua", "t", env))()
 	return env
 end
 

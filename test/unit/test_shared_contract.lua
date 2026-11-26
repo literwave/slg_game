@@ -41,7 +41,7 @@ function T.loader_references_only_existing_tables()
 		loadfile=function(p) return loadfile((p:gsub("^%.%./", ""))) end,
 		LOG={_debug=function()end},
 	}, {__index=_G})
-	assert(loadfile("logic/service/load_xls/load_xls.lua", "t", env))()
+	assert(loadfile("logic/game/service/load_xls/load_xls.lua", "t", env))()
 	assert(cache.EntityTypeEnum.TROOP == 2 and cache.Rank[4].RankMax == 50)
 	assert(cache.ResLandFirst and not cache.EntityType)
 end
@@ -53,7 +53,7 @@ local function user_env()
 		MONGO_SLAVE={COL={USER_INFO="user",USER_HERO="hero",USER_BUILD="build"},common_load_single=function(col,id)if id==123 then return rows[col] end end},
 		DATA_COMMON={get_hero_info_by_type=function()return {Attack=10,Hp=20,Defense=30,Speed=40,Crit=50}end,get_main_city_bid=function()return 1 end},
 	}, {__index=_G})
-	assert(loadfile("logic/service/agent/module/user/mgr.lua", "t", env))()
+	assert(loadfile("logic/game/service/agent/module/user/mgr.lua", "t", env))()
 	return env
 end
 
@@ -76,7 +76,7 @@ function T.first_occupy_reward_is_once_per_type_and_level()
 			assert(show_types and #show_types==1 and show_types[1]==0, "首占自动结算不弹窗")
 			sent=sent+1
 		end}}, {__index=_G})
-	assert(loadfile("logic/service/agent/module/march/mgr.lua", "t", env))()
+	assert(loadfile("logic/game/service/agent/module/march/mgr.lua", "t", env))()
 	local user={_data={_land_first={}},get_user_id=function()return 7 end}
 	env.reward_first_occupy(user,99); env.reward_first_occupy(user,99)
 	assert(sent==1 and user._data._land_first[4001]==100)
@@ -110,7 +110,7 @@ function T.starting_resources_are_items_and_can_be_spent_after_reload()
 		end},
 		MONGO_SLAVE = {COL = {USER_ITEM = "items"}},
 		CLS_BASE_ITEM = {cls_item = cls},
-		get_id_by_user_id_and_timestamp = function() next_uid = next_uid + 1; return next_uid end,
+		get_unique_id = function() next_uid = next_uid + 1; return next_uid end,
 		LOG = {_flow = function() end}, EVENT = {dispatch = function() end},
 		GLOBAL_FUNC = {gen_reward_info = function(kind, id, count)
 			return {reward_type = kind, item_id = id, item_count = count}
@@ -119,10 +119,10 @@ function T.starting_resources_are_items_and_can_be_spent_after_reload()
 			local copy = {}; for k, v in pairs(t) do copy[k] = v end; return copy
 		end}, {__index = table}),
 	}, {__index = _G})
-	local item_file = "logic/service/agent/module/item/mgr.lua"
+	local item_file = "logic/game/service/agent/module/item/mgr.lua"
 	assert(loadfile(item_file, "t", env))()
 	env.ITEM_MGR = env
-	assert(loadfile("logic/service/agent/module/reward/mgr.lua", "t", env))()
+	assert(loadfile("logic/game/service/agent/module/reward/mgr.lua", "t", env))()
 	local rewards, expected = {}, {}
 	for _, reward in ipairs(D.get_value_by_key(1)) do
 		if reward.item_id and reward.item_id >= 1 and reward.item_id <= 4 then

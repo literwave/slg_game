@@ -1,645 +1,338 @@
-# Game Demo Framework
+<div align="center">
 
-基于 [Skynet](https://github.com/cloudwu/skynet) 的 Lua SLG 服务端，单进程里可以跑登录、网关、玩家逻辑和 Mongo 存盘，并带关服、热更、日志、单元测试和压测。
+<img src="docs/assets/logo.svg" width="128" height="128" alt="SLG Game Server Logo" />
 
-用来在上面做中小型 SLG 玩法。本机 1000 人同时在线、大约 5100 req/s 读请求时没有压力，p99 约 4ms（见 [PERFORMANCE_ANALYSIS.md](PERFORMANCE_ANALYSIS.md)）。1000 人以上还没测。多服拆分、运行时监控，以及建造队列、邮件、聊天这几块协议还没做完，见 [已知限制](#已知限制)。
+# SLG Game Server
 
-配套客户端：[slg_game_client](https://github.com/literwave/slg_game_client)（Cocos Creator 3.8.8 制作的小型 SLG，登录服 `33021`、网关 `33022`）。
+**基于 Skynet + Lua 5.4 的中大型实时策略国战（SLG）游戏服务端架构**
 
-安装和进程怎么拆，看 [安装步骤](#安装步骤) 与 [架构总览](#架构总览)。
+[![Skynet](https://img.shields.io/badge/Skynet-v1.6.0-blue.svg)](https://github.com/cloudwu/skynet)
+[![Lua](https://img.shields.io/badge/Lua-5.4.5-2C2D72.svg)](https://www.lua.org/)
+[![MongoDB](https://img.shields.io/badge/MongoDB-3.6+-47A248.svg)](https://www.mongodb.com/)
+[![Redis](https://img.shields.io/badge/Redis-Service%20Discovery-DC382D.svg)](https://redis.io/)
+[![Protocol](https://img.shields.io/badge/Protocol-WebSocket%20%2B%20Protobuf-orange.svg)](#)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](#license)
 
----
+[核心玩法](#核心玩法模块) · [系统架构](#系统架构) · [快速开始](#快速开始) · [配置与安全](#配置与上线安全) · [数据与 ORM](#数据持久化与-orm) · [开发指南](#开发指南)
 
-## 目录
-
-- [特性](#特性)
-- [技术栈](#技术栈)
-- [架构总览](#架构总览)
-- [玩家登录过程](#玩家登录过程)
-- [仓库结构](#仓库结构)
-- [环境要求](#环境要求)
-- [Windows：用 WSL2](#windows用-wsl2)
-- [安装步骤](#安装步骤)
-- [配置说明](#配置说明)
-- [数据与 ORM](#数据与-orm)
-- [开发指南](#开发指南)
-- [脚本一览](#脚本一览)
-- [文档索引](#文档索引)
-- [已知限制](#已知限制)
-- [License](#license)
+</div>
 
 ---
 
-## 特性
+## 项目生态
 
-| 能力 | 说明 |
-|------|------|
-| Actor 服务拆分 | 登录 / 网关 / Agent / 全局业务 / DB 职责清晰 |
-| WebSocket 网关 | 二进制帧 + protobuf，适合实时客户端 |
-| 玩家级串行队列 | 同 `userId` 串行、跨玩家并行，降低竞态 |
-| Agent 池 | 玩家按 `userId` 固定落到同一个 agent，重连不会同时进两个 |
-| 网关多 worker | `gated` 只负责接入，连接轮流交给 `gate_cnt` 个 worker 并行读写 |
-| 安全关服 | `shell/stop.sh` 按依赖顺序下线并落盘，进程再退出 |
-| 热更 | `shell/hot_update.sh` 先整体编译，有一个文件编译失败就整批不生效 |
-| 日志 | 按级别分文件；钻石、资源、道具、英雄的变动另写流水 |
-| MongoDB 持久化 | 统一走 `.mongodb`；业务侧 schema 驱动存盘 |
-| 配置热加载入口 | `load_xls` + 导表产物 |
-| 测试 | `shell/test.sh` 做语法和单元测试；`shell/bench.sh` 压登录和读请求；CI 覆盖起服、压测、顶号、关服 |
+本项目是一套完整的 **SLG 策略国战游戏全栈方案** 中的游戏服务端核心，各仓库职责解耦、共享同一份协议与数据约定：
+
+| 仓库 | 技术栈 | 职责 |
+| :--- | :--- | :--- |
+| **`slg_game`**（本仓库） | Skynet (C) + Lua 5.4 + CJSON + PBC | 游戏服（`game`）与中心服（`center`）：网关、玩家逻辑、大世界、战斗、联盟、ORM 持久化 |
+| **[`slg_game_client`](https://github.com/literwave/slg_game_client)** | Cocos Creator 3.8.8 + TypeScript | 游戏客户端：登录选服、大世界沙盘、内城建设、行军攻城与战报回放 |
+| **[`slg_game_gm`](https://github.com/literwave/slg_game_gm)** | Go + Gin + Vue 3 + MongoDB | 同仓双进程：内网 **GM 管理后台**（`:8080`）与公网无状态 **独立登录服**（`:8081`） |
+| **[`game_common`](https://github.com/literwave/game_common)** | Protobuf + 策划导表（Submodule） | 客户端与服务端共享的协议定义（`.proto` / `.pb`）及配置表 |
 
 ---
 
-## 技术栈
+## 核心玩法模块
 
-- **运行时**：Skynet v1.6.0（Lua 5.4.5，`skynet/` 为 submodule）
-- **传输**：WebSocket
-- **协议**：Protobuf（`game_common/pb`、`game_common/proto`，协议号在 `game_common/server/net_pb.lua`）
-- **存储**：MongoDB 3.6 及以上（驱动为 OP_MSG）、Redis（登录 token 等）
-- **数据模型**：ORM（`lualib/orm` + `orm/schema/*.td`）
-- **大地图寻路**：JPS（`vendor/slg-navigation` submodule）
-- **视野**：AOI（[`cloudwu/aoi`](https://github.com/cloudwu/aoi)，`vendor/aoi` submodule）。`require "aoi"`，半径在上游写死为 10
+| 领域 | 模块 | 能力概述 |
+| :--- | :--- | :--- |
+| **大世界与行军** | `world` / `march` / `land` / `mark` | 1000×1000 沙盘、JPS 寻路（C 扩展）、AOI 九宫格视野（C 扩展）、出征/召回/采集、资源地首占、大地图标记 |
+| **城池与国战** | `city` / `encounter` / `battle` / `report` | 联盟城池攻城、城墙/守军多轮结算、同格遭遇战、独立 `.battle` 战斗结算服务、结构化战报与回放 |
+| **内城与养成** | `user` / `build` / `hero` / `skill` / `item` / `troop` / `lottery` | 主城建筑升级与迁城、武将/技能/装备、道具背包、多编队与伤兵机制、抽卡保底与资源流水 |
+| **社交与运营** | `union` / `chat` / `mail` / `task` / `activity` / `rank` / `system_open` | 联盟管理、世界/联盟/私聊历史记录、个人与全服邮件、任务/活动、多维度排行榜、功能开启控制 |
 
 ---
 
-## 架构总览
+## 系统架构
 
-### 服务拓扑
+### 全局拓扑
 
-入口：`start_up/main_start.lua`
+```mermaid
+flowchart TB
+    Client["Cocos Creator 客户端"]
+    Proxy["Nginx / SLB 接入层<br/>TLS 终结 · 限流 · 反代"]
 
-```text
-                    +-----------+
-                    |  Client   |
-                    +-----+-----+
-                          |
-            WebSocket     |     WebSocket
-         (login_port)     |    (gate_port)
-                          v
-                    +-----------+         +------------+
-                    |  logind   | ------> |   Redis    |  (token)
-                    +-----+-----+         +------------+
-                          | 签发 token + gate 地址
-                          v
-                    +-----------+
-                    |   gated   |  只监听、接入，连接轮流分发
-                    +-----+-----+
-                          |
-              +-----------+-----------+
-              v           v           v
-          +---------+ +---------+ +---------+
-          | worker  | | worker  | |   ...   |  读写 / 登录校验 / 转发
-          +----+----+ +----+----+ +----+----+
-               |           |
-               +-----+-----+
-                     | 按 userId 取模，固定落到同一个
-         +-----------+-----------+
-         v           v           v
-     +-------+   +-------+   +-------+
-     | agent |   | agent |   |  ...  |  玩家业务
-     +---+---+   +---+---+   +---+---+
-         |           |
-         +-----+-----+
-               v
-            +---------------+     +------------+
-            | main_mongodb  | --> |  MongoDB   |
-            |   (.mongodb)  |     +------------+
-            +---------------+
+    subgraph Platform["平台服务 · slg_game_gm"]
+        direction TB
+        LoginSrv["login-server :8081<br/>账号鉴权 · 选服 · 签票"]
+        GMSrv["gm-server :8080 · 内网<br/>运营后台 · 状态 · 公告"]
+    end
 
-  旁路服务: gameserver / game_sid / mail / world / mcs(HTTP) / gamelog / load_xls
+    subgraph Game["游戏服 · game120"]
+        direction TB
+        Gated["gated :33022 + Worker<br/>WS 读写 · 原子验票"]
+        Agents["agent 池 + 业务服务<br/>world · battle · union · mail"]
+        MongoSvc[".mongodb 分片连接池<br/>多写分片 + 独立读连接"]
+        Gated --> Agents --> MongoSvc
+    end
+
+    subgraph CenterSub["中心服 · center"]
+        direction TB
+        Center["center 协调节点<br/>跨服路由 · 集群拓扑"]
+    end
+
+    subgraph Data["共享数据层"]
+        direction LR
+        Redis[("全局 Redis<br/>服务发现 · 一次性票据")]
+        Mongo[("MongoDB<br/>角色存档 · 账号 · 配置")]
+    end
+
+    Client --> Proxy
+    Proxy -->|HTTPS| LoginSrv
+    Proxy -->|WSS| Gated
+
+    LoginSrv --> Redis
+    LoginSrv --> Mongo
+    GMSrv --> Redis
+    GMSrv --> Mongo
+
+    Gated -.->|原子验票| Redis
+    Center -.->|心跳发现| Redis
+    MongoSvc --> Mongo
+
+    classDef client fill:#1E293B,stroke:#E2B86B,stroke-width:2px,color:#F8FAFC
+    classDef edge fill:#1F2937,stroke:#F59E0B,stroke-width:1.5px,color:#FEF3C7
+    classDef svc fill:#0F172A,stroke:#60A5FA,stroke-width:1.5px,color:#E2E8F0
+    classDef data fill:#14261C,stroke:#34D399,stroke-width:1.5px,color:#D1FAE5
+
+    class Client client
+    class Proxy edge
+    class LoginSrv,GMSrv,Gated,Agents,MongoSvc,Center svc
+    class Redis,Mongo data
 ```
 
-### 并发约定
+### 玩家登录与进服流程
 
-- **gated**：只 `listen` / `accept`，连接轮流交给 `gate_cnt` 个 `gate_worker`
-- **gate_worker**：各自独立做 WebSocket 读写、token 校验和转发，连接压力摊到多个服务上
-- **agent**：玩家按 `userId % agent 数` 固定分配；每个 `userId` 一个 `queue()`，同玩家串行、异玩家并行。同一玩家再登录会踢掉旧连接，旧连接迟到的断线不会把新会话登出
-- 断线由持有该连接的 worker 通知 agent 的 `disconnect`
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as 客户端
+    participant L as login-server (:8081)
+    participant R as 全局 Redis
+    participant G as game gated (:33022)
+    participant A as agent + MongoDB
 
----
-
-## 玩家登录过程
-
-以本机默认配置为例：登录 `33021`，网关 `33022`，`host_id` / `serverId` 为 `120`。玩家账号 `alice`、密码 `123`，PC 登录（`accountType = 1`）。
-
-```text
-Client          logind            Redis           gated         worker          agent         MongoDB
-  |               |                 |               |              |               |              |
-  |-- WS :33021 ->|                 |               |              |               |              |
-  | c2s_user_login|                 |               |              |               |              |
-  |               |-- 查/建账号 --->|               |              |               |              |
-  |               |-- 写 token ---->|               |              |               |              |
-  |<- s2c_user_login (gateAddr + token)，随后断开   |              |               |              |
-  |               |                 |               |              |               |              |
-  |-- WS :33022 ------------------------------->|              |               |              |
-  |               |                 |               |-- 轮流分发 ->|               |              |
-  | c2s_verify_login ----------------------------------------->|               |              |
-  |               |                 |<-- 校验 token ------------|               |              |
-  |               |                 |               |              |-- login ----->|              |
-  |               |                 |               |              |               |-- 读档 ----->|
-  |<- s2c_user_login_ok ---------------------------------------|               |              |
-  |   之后业务包走 worker → agent                              |               |              |
-```
-
-1. **连登录服**  
-   客户端 WebSocket 连 `logind:33021`，发 `Login.c2s_user_login`（账号、密码、`serverId`）。  
-   Master 按轮询把连接交给某个 login slave。
-
-2. **校验账号、签发 token**  
-   `accountType = 1` 走 PC 登录。`ACCOUNT.sdkLoginOk` 用 Redis 查账号是否已有 `userId`：没有则向 `.game_sid` 要新 ID 并写回 Redis。  
-   按 `serverId` 从已注册的 gate 里挑一个，生成 token（约 300 秒过期），Redis 记下 `{userId, passwd, serverId, account}`。
-
-3. **回 gate 地址后断开**  
-   回 `Login.s2c_user_login`（`gateAddr`、`token`、`userId`），然后关掉这条登录连接。登录服不持游戏长连接。
-
-4. **连网关并验 token**  
-   客户端用 `gateAddr` 连 `gated:33022`。`.gated` 接受连接后轮流交给某个 `gate_worker`，整条连接之后的读写都在这个 worker 里。  
-   客户端发 `Login.c2s_verify_login`（`token`、`userId`、`passwd`），worker 从 Redis 取出 token 记录，对不上就关掉连接。
-
-5. **进 agent**  
-   worker 按 `userId % agent 数` 选出 agent（同一个玩家每次都是同一个），`skynet.call(agent, "lua", "login", ...)`。  
-   agent 向 Mongo 读档：没有存档则建新玩家，否则加载玩家对象；挂心跳，并通知 `.gameserver`、`.mail`。  
-   **此时还不进 world**，进大世界时再通知 `.world`。  
-   这个玩家如果已经在线，agent 先踢掉旧连接再登录，两个连接不会同时生效。
-
-6. **登录完成，之后走业务**  
-   worker 记下 `fd → agent`，回 `Login.s2c_user_login_ok`。  
-   之后这条连接上的包由 worker 转给该 agent；存档走 `agent → .mongodb`。断线时 worker 调 agent 的 `disconnect`。
-
----
-
-## 仓库结构
-
-```text
-slg_game/
-├── README.md                 # 本文件
-├── start_up/                 # Skynet 启动脚本
-│   └── main_start.lua
-├── config/                   # 节点配置
-│   ├── main_node             # 120 服
-│   ├── clustername.lua       # Skynet cluster 节点地址
-│   ├── test_node             # 测试节点
-│   └── bench_node            # 压测机器人节点
-├── shell/                    # 启停 / 编译 / 测试 / 压测 / 清库脚本
-├── logic/
-│   ├── service/              # Skynet 服务实现
-│   │   ├── logind/           # 登录
-│   │   ├── gated/            # 网关入口：监听、接入、关服
-│   │   ├── gate_worker/      # 网关 worker：连接读写、登录校验、转发
-│   │   ├── agent/            # 玩家逻辑（模块在 module/ 下）
-│   │   ├── gameserver/       # 全局协调
-│   │   ├── main_mongodb/     # Mongo 访问（注册 .mongodb）
-│   │   ├── game_sid/         # 玩家 ID
-│   │   ├── mail/ world/ mcs/ ...
-│   ├── define/               # 常量与表数据访问
-│   └── base/                 # OOP / 工具基础库
-├── common/                   # preload、Import、通用工具
-├── orm/
-│   ├── init.lua              # 游戏侧 ORM 入口（加载 .td）
-│   └── schema/               # 持久化 schema（user.td / hero.td）
-├── lualib/                   # 游戏侧 Lua 库（非 Skynet 官方）
-│   ├── orm/                  # create / dump / typedef
-│   ├── protobuf.lua
-│   ├── aoi.lua               # AOI 的 Lua 入口
-│   └── aoi_binding.c         # 编译成 skynet/luaclib/aoi/c.so
-├── vendor/pbc/               # pbc 源码（protobuf C 实现）
-├── vendor/slg-navigation/    # submodule：SLG JPS 寻路
-├── vendor/aoi/               # submodule：cloudwu/aoi，视野
-├── skynet/                   # submodule：cloudwu/skynet（当前 v1.6.0）
-├── game_common/              # submodule：协议、pb、导表（literwave/game_common）
-├── res/innerCity.lua         # 本服内城布局，不在 game_common 里
-├── docs/                     # 专题设计文档
-├── .github/workflows/ci.yml  # CI
-└── test/                     # 联调脚本
-    ├── unit/                 # 单元测试（shell/test.sh 调用）
-    └── bench/                # 压测机器人（shell/bench.sh 调用）
+    C->>L: 账号密码 / 游客登录
+    L-->>C: 返回玩家 JWT 与区服列表
+    C->>L: 选服请求 /api/v1/login/enter
+    L->>R: SET login:ticket:<tk> (EX 30s)
+    L-->>C: 返回 gate_addr + 一次性 ticket
+    C->>G: WebSocket 直连，首包携带 ticket
+    G->>R: GETDEL 原子消费并校验 server_id
+    G->>A: 按 user_id % N 路由，顶号并单次读档
+    A-->>C: 返回登录成功，进入游戏
 ```
 
 ---
 
-## 环境要求
+## 核心工程特性
 
-| 项目 | 建议 |
-|------|------|
-| OS | Linux / macOS。Windows 按 [Windows：用 WSL2](#windows用-wsl2) 装 **Ubuntu 22.04** |
-| 编译器 | gcc、make、autoconf（Skynet 的 jemalloc 需要） |
-| 依赖服务 | Redis；MongoDB **3.6 及以上**（本机无鉴权即可跑通默认配置） |
-| Git | 能拉 GitHub SSH（`skynet` / `game_common` 子模块地址是 `git@github.com:...`） |
-| 网络 | 120 服：`login 33021` / `gate 33022` / `http 33023` / console `8000` / cluster `2528` |
+- **多节点自动组网**：基于全局 Redis 租约与 Pub/Sub 实时同步 `center` 和各 `game` 节点拓扑，自动触发 `cluster.reload`，GM 后台与登录服实时可见区服在线状态和人数。
+- **高并发数据管线**：
+  - `.mongodb` 按 `(集合, 主键)` 哈希分片并发读写（同文档严格保序，不同玩家互不阻塞），全表扫描走独立读连接；
+  - Schema 驱动 ORM 自动追踪脏字段，已落库文档只更新变更字段（`user_data` 单字段写入体积减少 **93%+**），后台 500ms 合批写入并自动启用 `ordered = false`；
+  - 内置慢查询告警（`[mongo slow]`）和 `CMD.stats()` / `MONGO_SLAVE.stats()` 运行时统计。
+- **确定性并发与唯一 ID**：玩家固定落点 + 独立串行队列，杜绝双开与竞态；对象 ID 采用 53 位 JS 安全雪花算法（[unique_id.lua](logic/base/unique_id.lua)），多 agent 无冲突、防时钟回拨、前端不丢精度。
+- **安全热更与优雅关服**：热更先整批编译再原子生效（`shell/hot_update.sh`）；关服严格按「摘除发现 → 停接入 → 下线落盘 → 关数据库」顺序执行（`shell/stop.sh`）。
+- **生产安全护栏**：游戏内 GM 指令默认关闭（`gm_enabled`、`gm_allow_code`、`gm_whitelist` 三重隔离），配套提供 Nginx `HTTPS + WSS` 反代模板（[deploy/nginx-wss.conf.example](deploy/nginx-wss.conf.example)）。
 
-Ubuntu / Debian / WSL2 编译依赖：
+---
+
+## 性能参考
+
+> 测试环境：本机 WSL2（i7-12650H / 16 线程 / 7.6 GB 内存），单服 `thread = 8`、`gate_cnt = 3`、`agent_init_cnt = 4`，同机运行游戏服、MongoDB、Redis 与机器人。详细数据见 [PERFORMANCE_ANALYSIS.md](PERFORMANCE_ANALYSIS.md) 与 [docs/BACKEND_CAPACITY.md](docs/BACKEND_CAPACITY.md)。
+
+| 场景 | 活跃 / 在线 | 稳定吞吐 | 关键延迟 | 失败率 |
+| :--- | :---: | :---: | :---: | :---: |
+| **混合读写（180s 长稳，含行军 + 十连抽卡 + 核库）** | **1,500** | 3,000 动作/秒（54 万次） | 总 P99 **35.9 ms** / 世界帧 **≤20 ms** | 0% |
+| **纯读在线（心跳 + 查档案/武将/编队）** | **2,500** | ~12,800 req/s | P50 **2.3 ms** / P99 **16.0 ms** | 0% |
+| **极限零间隔突发（协议吞吐上限）** | **180** | ~22,000 req/s | P50 **5.6 ms** / P99 **60.0 ms** | 0% |
+| **世界帧 AOI + 行军（10 万实体 + 100 行军）** | — | 400 帧采样 | P50 **0.25 ms** / P99 **0.98 ms** | 0% |
+| **ORM 字段增量写（`user_data` / `alliance_data`）** | — | BSON 体积对比 | 写入体积减少 **93.5% – 97.0%** | — |
+
+---
+
+## 快速开始
+
+### 1. 环境准备
+
+- **系统**：Linux（推荐 Ubuntu 22.04）或 macOS；Windows 请在 WSL2 Ubuntu 22.04 中运行
+- **编译工具**：`gcc`、`make`、`autoconf`
+- **基础服务**：Redis、MongoDB 3.6+
 
 ```bash
-sudo apt update
-sudo apt install -y git build-essential autoconf
-```
-
-Windows 从这里开始：[Windows：用 WSL2](#windows用-wsl2)。发行版用 **Ubuntu 22.04**。装好后，下面的安装步骤都在这个 WSL 终端里执行。
-
----
-
-## Windows：用 WSL2
-
-服务端在 WSL2 的 **Ubuntu 22.04** 里编译和启动。Cocos 客户端可以继续留在 Windows。
-
-### 1. 安装 Ubuntu 22.04
-
-用管理员打开 PowerShell：
-
-```powershell
-wsl --install -d Ubuntu-22.04
-```
-
-发行版名字是 `Ubuntu-22.04`，不要装不带版本号的 `Ubuntu`（那是当前最新 LTS）。装完重启，按提示建 Linux 用户。确认版本和 WSL2：
-
-```powershell
-wsl -l -v
-```
-
-`NAME` 为 `Ubuntu-22.04`，`VERSION` 为 `2`。若版本是 `1`：
-
-```powershell
-wsl --set-version Ubuntu-22.04 2
-```
-
-进系统后可以核对：
-
-```bash
-lsb_release -rs    # 22.04
-```
-
-### 2. 打开 systemd
-
-Redis、Mongo 的 `systemctl` 需要它。Ubuntu 22.04 的 WSL 镜像通常已经打开。在 WSL 里执行 `systemctl status`，若提示 systemd 未运行，把下面写进 `/etc/wsl.conf`：
-
-```ini
-[boot]
-systemd=true
-```
-
-然后在 Windows PowerShell 里执行 `wsl --shutdown`，再重新打开 Ubuntu 22.04。
-
-### 3. 仓库放在 Linux 磁盘
-
-克隆到家目录，例如 `~/slg_game`。不要放在 `/mnt/c` 或 `/mnt/d`。Windows 盘在 WSL 里是网络文件系统，Skynet 编译会很慢，权限和文件监视也容易出问题。
-
-Cursor 用 **WSL** 窗口打开这个目录，不要用 Windows 路径打开同一份代码。
-
-### 4. SSH 配在 WSL 里
-
-子模块地址是 `git@github.com:...`。密钥要在 Ubuntu 22.04 里生成并加到 GitHub，Windows 里的 key 不会自动带进来：
-
-```bash
-ssh-keygen -t ed25519 -C "your-email"
-cat ~/.ssh/id_ed25519.pub
-ssh -T git@github.com
-```
-
-### 5. Windows 客户端怎么连
-
-`config/main_node` 监听 `0.0.0.0`。Windows 11 会把 WSL 端口转到本机，客户端填：
-
-- 登录 `ws://127.0.0.1:33021`
-- 网关 `ws://127.0.0.1:33022`
-
-连不上时，在 WSL 里看地址：
-
-```bash
-hostname -I
-```
-
-客户端改用这个 IP。防火墙放行 `33021`、`33022`。
-
-接下来按 [安装步骤](#安装步骤) 在同一个 Ubuntu 22.04 终端里装 Redis、Mongo、编译并启动。
-
----
-
-## 安装步骤
-
-Skynet 来自 [cloudwu/skynet](https://github.com/cloudwu/skynet)，当前钉在 **v1.6.0**（Lua 5.4.5）。协议和导表来自 [game_common](https://github.com/literwave/game_common)，应对齐 **master**。工作区只检出 `pb/`、`proto/`、`server/`（`net_pb.lua` 和 `server/res`）。上游 README、客户端 JSON、`tsv/`、导表工具不会检出。
-
-### 1. 安装 Redis
-
-```bash
-sudo apt install -y redis-server
+# Ubuntu / Debian / WSL2
+sudo apt update && sudo apt install -y git build-essential autoconf redis-server
 sudo systemctl enable --now redis-server
+# 确保本机 MongoDB 27017 已启动（mongosh --eval 'db.runCommand({ping:1})'）
 ```
 
-默认配置 `redis_password` 为空，本机 Redis **不要**设 `requirepass`。确认：
-
-```bash
-redis-cli ping    # 应返回 PONG
-```
-
-### 2. 安装 MongoDB
-
-默认配置 `mongodb_user` / `mongodb_password` 为空，本机 Mongo **不要开鉴权**，监听 `127.0.0.1:27017`。
-
-Skynet v1.6.0 的 Mongo 驱动使用 OP_MSG，find、update、insert 都走它。MongoDB 从 **3.6** 起支持这套协议，**5.1** 起只接受它。本仓库可连 **3.6 及以上**，包括 6、7、8。
-
-安装后确认：
-
-```bash
-ss -ltnp | grep 27017
-# 或
-mongosh --eval 'db.runCommand({ ping: 1 })'
-```
-
-`shell/start_db.sh` 里的路径是 `/usr/local/mongodb`、`/usr/local/redis` 模板。用系统包安装时不必跑这个脚本，用 `systemctl` 即可。
-
-### 3. 克隆仓库与子模块
-
-本机需已配置 [GitHub SSH key](https://docs.github.com/en/authentication/connecting-to-github-with-ssh)。
+### 2. 拉取代码与编译
 
 ```bash
 git clone --recurse-submodules git@github.com:literwave/slg_game.git
 cd slg_game
-```
 
-若已经克隆但 `skynet/`、`game_common/` 是空的：
-
-```bash
-git submodule update --init --recursive
-```
-
-`game_common` 拉下来后只保留协议和导表。Git 不允许在 `.gitmodules` 里写自动执行的命令，所以这一步要在本机跑：
-
-```bash
+# game_common 仅检出服务端所需的协议与导表
 git -C game_common sparse-checkout init
 git -C game_common sparse-checkout set '/pb/' '/pb/**' '/proto/' '/proto/**' '/server/' '/server/**'
-```
 
-这样工作区里不会有上游 README、`client/`、`tsv/`、`ptotools/`、`vis_conf/`。
-
-要对齐 **master** 上的协议和导表，路径必须写上 `game_common`：
-
-```bash
-git submodule update --init --remote game_common
-```
-
-不要运行不带路径的 `git submodule update --remote`。它会更新每一个子模块。`skynet` 在 `.gitmodules` 里没有 `branch`，Git 会跟远程默认分支，也就是上游 master，从而离开钉住的 **v1.6.0**。`skynet` 只随父仓库记录的提交走：`git submodule update skynet`。
-
-确认：
-
-```bash
-ls skynet/Makefile game_common/server/res/Item.lua game_common/pb/common.pb game_common/server/net_pb.lua vendor/slg-navigation/Makefile vendor/aoi/aoi.h
-```
-
-### 4. 编译 Skynet、protobuf、寻路与 AOI
-
-编译产物（`skynet/skynet`、`skynet/luaclib/*.so`）已 gitignore，克隆后必须本地编一次：
-
-```bash
+# 一键编译 Skynet、cjson.so、protobuf.so、navigation/c.so、aoi/c.so
 make
-# 或
-sh shell/build.sh
 ```
 
-macOS 会走 `make macosx`。成功后应存在：
+### 3. 启动 / 停止 / 重启集群
 
-- `skynet/skynet`
-- `skynet/luaclib/protobuf.so`
-- `skynet/luaclib/navigation/c.so`
-- `skynet/luaclib/aoi/c.so`
-
-`make` 提示 `Nothing to be done` 且上述文件都在，就是已经编过了。
-
-### 5. 核对配置
-
-打开 [`config/main_node`](config/main_node)，本机默认即可：
-
-| 项 | 默认 |
-|----|------|
-| `login_port` / `gate_port` / `http_port` | `33021` / `33022` / `33023` |
-| `mongodb_host` / `mongodb_port` | `127.0.0.1` / `27017` |
-| `mongodb_user` / `mongodb_password` | 空 |
-| `redis_host` / `redis_port` / `redis_password` | `127.0.0.1` / `6379` / 空 |
-| `protocol` | `ws` |
-
-改端口或远程 DB 时改这一份即可。
-
-### 6. 启动
+`shell/start.sh`、`shell/stop.sh`、`shell/restart.sh` 统一支持目标参数 `[all|game|center]`（默认 `all`）：
 
 ```bash
-sh shell/start.sh
+# 同时启动中心服（center）与游戏服（game120）
+./shell/start.sh all --no-tail
+
+# 单独操作游戏服或中心服
+./shell/restart.sh game --no-tail
+./shell/start.sh center -f          # 前台调试模式
+./shell/stop.sh all                 # 按依赖顺序安全落盘关服（切勿 kill -9）
 ```
 
-后台运行，输出追加到 `log/skynet.log`。脚本每秒询问服务状态，所有服务拉起后打印「启动完成」，关终端不影响服务器。
+### 4. 联动平台服务与客户端
 
-```bash
-tail -f log/skynet.log    # 看日志，ctrl+c 只停 tail
-sh shell/start.sh -f      # 前台运行，调试用
-```
+1. 在配套仓库 [`slg_game_gm`](https://github.com/literwave/slg_game_gm) 中启动 **GM 后台**（`:8080`）与 **独立登录服**（`:8081`），连接同一个本地 Redis（`127.0.0.1:6379`）与 MongoDB（`127.0.0.1:27017`）。
+2. 打开 [`slg_game_client`](https://github.com/literwave/slg_game_client)（Cocos Creator 3.8.8），预览默认走 `local` 环境（连接 `http://127.0.0.1:8081`），登录即可自动发现 `game120` 并进入游戏。
 
-`-f` 模式下 `Ctrl+C` 会直接杀掉进程，还没落盘的数据会丢，正常停服用：
+<details>
+<summary><strong>Windows WSL2 完整环境搭建指南</strong></summary>
 
-```bash
-sh shell/stop.sh
-```
+1. 管理员 PowerShell 安装 Ubuntu 22.04：`wsl --install -d Ubuntu-22.04`（确认 `wsl -l -v` 为 WSL2）。
+2. 如需 `systemctl`，确保 `/etc/wsl.conf` 包含 `[boot]\nsystemd=true`，执行 `wsl --shutdown` 后重进。
+3. **代码务必放在 Linux 磁盘（如 `~/slg_game`）**，切勿放 `/mnt/c` 或 `/mnt/d`，避免 DrvFS 编译极慢与权限问题。
+4. 在 WSL 内生成 SSH key（`ssh-keygen -t ed25519`）并添加到 GitHub，以拉取子模块。
+5. Windows 侧 Cocos 客户端默认可直接访问 `127.0.0.1:8081`（登录服）与 `127.0.0.1:33022`（网关）；如连不上可用 `hostname -I` 获取 WSL IP。
 
-它按顺序停登录、踢下线、各服务落盘、关数据库，确认进程退出后才返回。
+</details>
 
-Debug console（telnet）：
+<details>
+<summary><strong>子模块更新与协议同步规范（game_common / skynet）</strong></summary>
 
-```bash
-telnet 127.0.0.1 8000
-```
+- **更新协议与导表**（务必带上 `game_common` 路径，**禁止**不带路径执行 `git submodule update --remote`，以免破坏钉住的 Skynet v1.6.0）：
+  ```bash
+  git submodule update --init --remote game_common
+  bash shell/test.sh
+  ```
+- 协议文件（`.proto` / `.pb` / `net_pb.lua`）只在 `game_common` 仓库修改，本仓库只拉取不直接编辑。
+- 更新协议或 `orm/schema/*.td` 后需正常关服重启，不可仅热更 Lua。
 
-### 7.（可选）测试节点
-
-```bash
-sh shell/runtest.sh
-```
-
-### 8. 测试与压测
-
-不用起服的检查（lua 语法、shell 语法、单元测试），编译过就能跑：
-
-```bash
-sh shell/test.sh
-```
-
-压测：对已经在运行的服务器起一批机器人，走完整登录，然后循环发系统开放、基础信息、部队、英雄请求，并保持心跳。结束打印每个协议的延迟分位数，失败比例超过上限时退出码为 1。
-
-```bash
-sh shell/bench.sh                          # 默认 100 人、30 秒
-sh shell/bench.sh -u 1000 -d 60 -r 10 -i 200
-sh shell/bench.sh --relogin                # 顶号检查
-```
-
-机器人账号是 `bench_<序号>`，会在当前配置的库里建号；重复跑同样的参数复用同一批号。不要对正式数据的服跑。
-
-### 9. CI
-
-`.github/workflows/ci.yml` 在 push / PR 时跑两个任务：
-
-- 编译后执行 `shell/test.sh`
-- 用 Mongo、Redis 容器起服，`bench.sh` 200 人压测（要求零失败、p99 不超过 200ms），`--relogin` 顶号检查，最后 `stop.sh` 关服。失败时上传 `log/`
+</details>
 
 ---
 
-## 配置说明
+## 目录结构
 
-主配置文件：`config/main_node`（相对 `skynet/` 目录加载）。
-
-| 配置项 | 含义 |
-|--------|------|
-| `host_id` | 本服 ID |
-| `nodename` / `cluster` | 节点前缀，启动时拼上 `host_id`；以及 `config/clustername.lua` 路径 |
-| `gate_port` / `login_port` / `http_port` | 网关 / 登录 / HTTP 运维端口 |
-| `gate_cnt` | 网关 worker 数，同一端口，连接轮流分给各 worker |
-| `agent_init_cnt` | agent 数，玩家按 `userId % agent_init_cnt` 固定分配。改这个数要重启，运行中不能改 |
-| `logpath` / `log_level` | 日志目录；`debug` / `info` / `warn` / `error`，低于该级别不写 |
-| `mongodb_*` | Mongo 连接 |
-| `redis_*` | Redis 连接 |
-| `rootdir` / `workdir` | 工程与 logic 相对路径 |
-
-测试配置见 `config/test_node`。
-
-### 共享配置与协议
-
-客户端和服务端必须使用同一个 `game_common` 提交。需要更新到上游 `master` 时，先确认子模块没有未提交修改，再执行：
-
-```bash
-git -C game_common fetch origin master
-git -C game_common checkout --detach origin/master
-git -C game_common submodule update --init --recursive
-bash shell/test.sh
+```text
+slg_game/
+├── start_up/                 # 节点启动入口：main_start.lua (game) / center_start.lua (center)
+├── config/                   # 节点配置：main_node / center_node / test_node / bench_node / clustername.lua
+├── deploy/                   # 生产部署模板（nginx-wss.conf.example）
+├── shell/                    # 启停、编译、热更、测试、压测、控制台脚本
+├── logic/
+│   ├── common/service/       # 跨节点公共服务（cluster_common 全局 Redis 服务发现）
+│   ├── center/service/       # 中心服服务（center / mcs / http_agent / gamelog）
+│   ├── game/service/         # 游戏服服务
+│   │   ├── gated/            # 网关监听、连接分发与关服协调
+│   │   ├── gate_worker/      # WebSocket 读写、一次性票据原子验签与转发
+│   │   ├── agent/            # 玩家 Actor（module/* 挂载全部玩法模块）
+│   │   ├── world/            # 大地图、AOI、寻路、城池攻城、土地与遭遇
+│   │   ├── battle/           # 独立战斗计算服务
+│   │   ├── main_mongodb/     # MongoDB 并发分片池、批量写入与慢查询统计
+│   │   └── mail / union / activity / gameserver / game_sid / mcs / gamelog / load_xls
+│   ├── base/                 # OOP 基类、Import 热更、mongo_slave、unique_id、分级日志
+│   └── define/               # 常量与配置表封装
+├── orm/                      # 游戏侧 ORM 入口与 orm/schema/*.td 持久化定义
+├── lualib/                   # ORM 核心、mongo_batch、protobuf、aoi 等 Lua 库
+├── vendor/                   # 第三方 C 扩展子模块（lua-cjson / slg-navigation / aoi / pbc）
+├── skynet/                   # Submodule：cloudwu/skynet (v1.6.0)
+├── game_common/              # Submodule：共享协议与策划表
+├── test/                     # 单元测试（test/unit）与压测机器人（test/bench）
+└── docs/                     # 专题架构与设计文档
 ```
-
-随后提交父仓库的子模块引用；其他环境用 `git submodule update --init --recursive` 还原该版本。这个命令本身不会追踪最新 `master`。
-
-枚举从 `game_common/server/enum` 加载，数据表从 `server/Res` 加载。排行榜数量读取 `Rank.RankMax`，资源地首次占领奖励读取 `ResLandFirst`，同一玩家的同类型、同等级只领取一次。石料使用道具 4、令牌使用道具 100；新角色直接按 `Global.Id=1` 发放初始道具。本版本按清档后的新数据结构运行，不迁移旧资源余额。
-
-本次还接入了其他玩家公开资料、可见行军路径查询，以及势力、击杀、城建、同盟四类排行榜。更新协议或 `orm/schema/*.td` 后需要正常关服、重新起服，不能只热更业务 Lua；上线前应备份数据并同时更新客户端配置。
-
-### Cluster
-
-`config/clustername.lua` 里每个服一行，键是 `nodename` 拼上 `host_id`。当前只有 120 服：`nodename` 是 `game`，打开 `game120`，监听 `127.0.0.1:2528`。调用时用拼出来的名字：
-
-```lua
-local cluster = require "skynet.cluster"
-cluster.call("game120", ".mail", ...)
-```
-
-`__nowaiting = true` 时，对方还没起来，`cluster.call` 会失败而不是一直等。再加服时，在 `clustername.lua` 加一行，并另起一个进程，改它的 `host_id` 和端口。`nodename` 保持 `game`。
 
 ---
 
-## 数据与 ORM
+## 配置与上线安全
 
-持久化采用 **schema + OOP 行为分离**：
+主节点配置文件：[config/main_node](config/main_node)，中心节点配置：[config/center_node](config/center_node)。
 
-- **Schema**：`orm/schema/*.td` 描述可落库结构（`number` / `string` / `boolean` / `struct` / `list` / `map`）
-- **核心库**：`lualib/orm`（`new` / `bind` / `get` / `unbind` / `touch` / `dump`）
-- **游戏入口**：`Import("../orm/init.lua")` → 全局 `ORM`
-- **行为类**：`clsUser` / `clsHero` 等通过 `self._data` 持有 ORM 对象，方法仍用 `clsObject:Inherit()`
+| 配置项 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `host_id` / `nodename` | `120` / `game` | 区服号与节点前缀，拼出集群节点名 `game120` |
+| `gate_address` / `gate_port` | `127.0.0.1` / `33022` | 网关监听地址与端口；公网部署需配 `gate_public_host` |
+| `gate_cnt` / `agent_init_cnt` | `3` / `4` | 网关 worker 数与固定 agent 池大小（改 `agent_init_cnt` 需重启） |
+| `global_redis_*` / `redis_*` | `127.0.0.1:6379` | 全局服务发现 & 票据校验 Redis（多机部署时指定 `global_redis_*`） |
+| `mongodb_pool_size` / `mongodb_slow_ms` | `4` / `50` | `.mongodb` 分片写连接数（另加 1 条独立读连接）与慢操作日志阈值（ms） |
+| `mongo_flush_delay` / `mongo_batch_limit` | `50` / `128` | 后台刷盘合批窗口（tick，50=500ms）与单轮上限 |
+| `gm_enabled` / `gm_allow_code` / `gm_whitelist` | `1` / `0` / `""` | **上线前务必置 `gm_enabled = 0`**；测试服可配白名单并禁用 `code` |
 
-约定：
+### 生产上线检查清单
 
-1. Mongo 文档字段名只能是字符串；`map <number, …>` 的 key 在 **dump** 时转为字符串，**create** 时按 schema 还原为 number  
-2. **不要**在 `$set` 路径中使用纯数字段（如 `dat.1001.xxx`）；用户英雄等挂在 `dat._heroes` 下整包更新  
-3. 不兼容旧版 `@` 数字前缀存档；换库或清集合后使用  
+- [ ] 游戏服 `config/main_node` 设置 `gm_enabled = 0`、`gm_allow_code = 0`，并配置公网 `gate_public_host`
+- [ ] 修改 `slg_game_gm` 中的 `jwt.secret`、`login.jwt_secret` 与 `game.sign_secret`
+- [ ] 配置前置 Nginx / SLB 做 `HTTPS`（`:8081`）与 `WSS`（`:33022`）终结（模板见 [deploy/nginx-wss.conf.example](deploy/nginx-wss.conf.example)）
+- [ ] 防火墙限制 `gm-server :8080`、`mcs :33023`、`console :8000`、`cluster :2528`、MongoDB、Redis 仅内网可达
 
-加载或创建文档后绑上集合和 `_id`。之后改字段会标脏，刷盘时整包写回：
+---
 
-```lua
-self._data = ORM.new(ORM.CLS_USER_DATA, oci)
-ORM.bind(self._data, MONGO_SLAVE.COL.USER_INFO, self._data._user_id)
-self._data._name = name
-```
+## 数据持久化与 ORM
 
-按 id 存一包子对象的文档（英雄、道具等）用 `ORM.load` 读取，子对象直接赋值挂上、赋 `nil` 删除：
+采用 **OOP 行为与 ORM 数据分离** 设计（详见 [lualib/orm/init.lua](lualib/orm/init.lua) 与 [mongo_slave.lua](logic/base/mongo_slave.lua)）：
 
-```lua
-local doc, is_loaded = ORM.load(MONGO_SLAVE.COL.USER_HERO, user_id, ORM.CLS_USER_HERO_DOC)
-doc._heroes[hero_type] = ORM.new(ORM.CLS_HERO_DATA, oci)
-doc._heroes[hero_type] = nil
-```
-
-新建文档如果之后没有赋值，调用 `ORM.touch(doc)` 标一次脏。下线时 `ORM.unbind(col, key)`。新增可存盘类型：先写 `orm/schema/xxx.td`，再在 `orm/init.lua` 的 `SCHEMA_FILES` 中注册。
-
-普通属性变动在 50ms 窗口内合并，同一集合按最多 256 条、约 4MiB BSON 数据分批写入；同一文档的连续整包只保留最新一份，局部更新和删除仍保持原顺序。关键步骤和下线调用 `MONGO_SLAVE.flush_sync()` 等待数据库确认。写入失败会保留待写队列并重试，关服遇到失败会停在对应服务，恢复数据库后可再次执行 `shell/stop.sh`，不会继续关闭数据库后报告成功。待写队列仍在内存中，不能用强杀代替正常关服。
-
-`find_all` 会读完所有游标批次；读取异常向调用方报错，不伪装成空存档。`common_load_many` 使用 `_id` 索引批量查询。地图启动仅读取主城坐标、名字等所需玩家字段。
-
-世界、联盟和私聊的最近消息保存在 `chat_history_col`，每个会话按 `Global.Id=9` 保留条数，私聊按双方 uid 组成唯一会话键，复用 `_id` 索引。历史按需读取，数据库写入确认后才回成功和广播；消息编号使用持久化序列，重启不会从 1 开始。联盟解散时清理其聊天记录。此处保存的是近期聊天历史，不是无限期消息归档。
-
-验证：`sh shell/test.sh` 检查语法和单元测试；`sh shell/test_db.sh` 复用本机连接配置，在独立测试库验证多批游标、批量更新、写入失败和聊天重连恢复，结束后清理测试库。修改数据库服务入口或关服逻辑后需正常重启服务。
+- **Schema 驱动**：`orm/schema/*.td` 声明持久化结构，加载与赋值自动类型校验；`map<number, ...>` 落库自动转字符串键、加载还原数字键，路径禁止出现纯数字段与 `@` 前缀。
+- **增量落盘**：已落库的 struct 文档仅修改少量顶层字段时自动生成单条原子 `patch`（`$set`/`$unset`），新文档或改动过半自动写整包 `dat`；同一文档连续 `patch` 自动合并。
+- **可靠关服与重试**：普通写操作在 500ms 窗口内合批异步落盘，下线与跨服关键点走 `flush_snapshot()`，关服走 `flush_sync()` 全量排空；失败保留待写队列并按原序重试。
 
 ---
 
 ## 开发指南
 
-### 新增 Skynet 服务
-
-1. 在 `logic/service/<name>/` 增加入口与 `CMD`  
-2. `skynet.dispatch("lua", …)` 处理消息  
-3. 在 `start_up/main_start.lua` 中 `newservice` / `call` 启动  
-
 ### 新增 Agent 玩法模块
+1. 在 `orm/schema/` 新增 `.td` schema，并在 [orm/init.lua](orm/init.lua) 注册 `SCHEMA_FILES` 与 `CLS_*` 常量。
+2. 在 `logic/game/service/agent/module/<mod>/` 实现 `base.lua`（`self._data = ORM.new(...)`）与 `mgr.lua`（`ORM.load(...)`）。
+3. 在 `logic/game/service/agent/global.lua` 通过 `Import(...)` 挂载模块全局名，下线时在 `on_user_logout` 中调用 `ORM.unbind`。
 
-1. 在 `logic/service/agent/module/<mod>/` 增加 `base.lua` / `mgr.lua`  
-2. 在 `logic/service/agent/global.lua` 中 `Import` 挂到全局（如 `FOO_MGR = Import(...)`）  
-3. 需要落库时：补 `.td` → `self._data` → `ORM.bind`。改字段即标脏  
-
-### 进程间通信
-
-| 场景 | API |
-|------|-----|
-| 需要返回值 | `skynet.call` |
-| 单向通知 | `skynet.send` |
-| 高频路径 | 避免同步打满 DB；批量或异步落盘 |
-
-### 协议
-
-- 包格式：`长度(2) + 协议ID(2) + protobuf`  
-- 映射：`game_common/server/net_pb.lua`  
-- `.pb` 文件：`game_common/pb/`  
-- `.proto` 源文件：`game_common/proto/`  
+### IDE 代码跳转（LuaLS / Import）
+项目使用自定义 `Import("../...")`（`setfenv`）支持无状态中断热更。已内置 [.luarc.json](.luarc.json) 与 `.vscode/luals_import_plugin.lua`（纯内存虚拟映射，零修改业务代码）：
+1. 在 VS Code / Antigravity / Cursor 安装 **Lua (`sumneko.lua`)** 扩展；
+2. 首次加载时点击弹窗 **`Trust and load this plugin`**（未生效时执行 `Lua: Restart Lua Language Server`）；
+3. 即可对 `ACCOUNT.sdk_login_ok`、`HERO_MGR.*` 等全局 `Import` 模块直接 `Ctrl+点击` / `F12` 跳转到实现行。
 
 ---
 
-## 脚本一览
+## 常用脚本与测试
 
-| 脚本 | 作用 |
-|------|------|
-| `shell/build.sh` | 编译 Skynet、`protobuf.so`、`navigation/c.so`、`aoi/c.so` |
-| `shell/start.sh` | 后台启动主节点，输出在 `log/skynet.log`；`-f` 前台 |
-| `shell/stop.sh` | 安全关服：下线、落盘后进程自己退出 |
-| `shell/restart.sh` | `stop.sh` 之后再 `start.sh`，参数透传（`-f`） |
-| `shell/hot_update.sh` | 热更 lua 文件，`-c` 同时重载配置表 |
-| `shell/runtest.sh` | 启动测试节点 |
-| `shell/test.sh` | lua / shell 语法检查和单元测试，不需要起服 |
-| `shell/test_db.sh` | 独立测试库中的真实 MongoDB 持久化集成测试 |
-| `shell/bench.sh` | 机器人压测，`--relogin` 做顶号检查；结果在 `log/bench_result.txt` |
-| `shell/start_db.sh` | 启动 MongoDB / Redis（`/usr/local` 模板路径，系统包安装可不用） |
-| `shell/stop_db.sh` | 停止 DB（同样依赖模板路径） |
-| `shell/drop_db.sh` | 清空业务库与 Redis（慎用） |
+| 脚本 | 说明 |
+| :--- | :--- |
+| `make` / `sh shell/build.sh` | 编译 Skynet 及全部 C 扩展（`cjson` / `protobuf` / `navigation` / `aoi`） |
+| `./shell/start.sh [all\|game\|center] [-f] [--no-tail]` | 启动集群或单个节点（默认后台启动并等待就绪） |
+| `./shell/stop.sh [all\|game\|center]` | 安全关服（摘节点 → 下线落盘 → 关库退出） |
+| `./shell/restart.sh [all\|game\|center]` | 先安全停服再启动 |
+| `./shell/hot_update.sh <file...> [-c]` | 原子编译并热更 Lua 文件，`-c` 同步重载导表 |
+| `./shell/test.sh` | Lua / Shell 语法检查 + 全部单元测试（无需起服） |
+| `./shell/test_db.sh` | 连接本机 MongoDB 跑独立测试库持久化集成测试 |
+| `./shell/bench.sh [-u 人数] [-d 秒数] [--relogin]` | 压测机器人与顶号验证 |
+| `./shell/console.sh` | 连接 Debug Console（默认 `127.0.0.1:8000`） |
 
 ---
 
-## 文档索引
+## 专题文档
 
-| 文档 | 内容 |
-|------|------|
-| [FRAMEWORK_REVIEW.md](FRAMEWORK_REVIEW.md) | 架构评价与改进建议 |
-| [PERFORMANCE_ANALYSIS.md](PERFORMANCE_ANALYSIS.md) | 性能与负载分析 |
-| [docs/GATE_SCALING.md](docs/GATE_SCALING.md) | 网关扩展：进程内多 worker，以及还没做的跨进程方案 |
-| [docs/地图构建流程.md](docs/地图构建流程.md) | `make map` 生成、校验、预览、差异比较与世界版本绑定 |
-
-上游参考：[Skynet Wiki](https://github.com/cloudwu/skynet/wiki)
-
----
-
-## 已知限制
-
-- 读请求测到 1000 人同时在线没有压力；1000 人以上，以及建造、抽卡等写操作还没压。大型 MMO 还需补监控和工程化
-- Redis 登录 token 默认约 **300s** 过期（以登录服实现为准）
-- 网关的并行在单个进程内：`gate_cnt` 个 worker 分担读写。跨进程、跨机器的多网关还没做，见 `docs/GATE_SCALING.md`
-- 热更替换的是函数。模块里的非函数值（常量、已初始化的表）保持旧值，改这些需要重启
-- Cluster 已监听，玩法仍在同一进程；拆节点时再把对应服务挪出去
+- [FRAMEWORK_REVIEW.md](FRAMEWORK_REVIEW.md) — 框架架构评审与演进路线
+- [PERFORMANCE_ANALYSIS.md](PERFORMANCE_ANALYSIS.md) — 并发压测数据与容量水位分析
+- [docs/BACKEND_CAPACITY.md](docs/BACKEND_CAPACITY.md) — 后端容量评估与瓶颈定位
+- [docs/GATE_SCALING.md](docs/GATE_SCALING.md) — 网关多 Worker 与跨进程扩展方案
+- [docs/地图构建流程.md](docs/地图构建流程.md) — 大世界地图生成、校验与版本锁定
+- [docs/联盟城池攻城.md](docs/联盟城池攻城.md) — 联盟攻城状态机与跨服务一致性设计
 
 ---
 
 ## License
 
-本仓库代码可按 **MIT** 使用与修改；**Skynet** 及第三方组件请遵循其各自许可证。
+本仓库业务代码采用 **MIT License**；[Skynet](https://github.com/cloudwu/skynet) 及 `vendor/` 下第三方组件遵循其各自开源协议。

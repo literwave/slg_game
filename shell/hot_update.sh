@@ -2,7 +2,7 @@
 
 # 热更 lua 文件 / 重载配置表
 #   sh shell/hot_update.sh                         # 热更上次成功之后改过的 lua
-#   sh shell/hot_update.sh logic/service/agent/module/hero/mgr.lua [更多文件...]
+#   sh shell/hot_update.sh logic/game/service/agent/module/hero/mgr.lua [更多文件...]
 #   sh shell/hot_update.sh -c                      # 只重载配置表
 #   sh shell/hot_update.sh -c logic/define/const.lua
 # 不带文件时，用 log/hot_update.stamp 记录的上次成功时间做对比；还没有记录就用服务器进程启动时间。

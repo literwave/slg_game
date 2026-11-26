@@ -1,6 +1,6 @@
 -- 地图标记：格子唯一、上限、删除
 
-local FILE = "logic/service/agent/module/mark/mgr.lua"
+local FILE = "logic/game/service/agent/module/mark/mgr.lua"
 
 local function setup()
 	local env = setmetatable({}, {__index = _G})

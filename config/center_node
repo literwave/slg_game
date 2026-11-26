@@ -5,7 +5,7 @@ datadir = "../game_common/server/res/"
 
 preload = "../common/preload.lua"
 
-luaservice = skynetdir.."service/?.lua;"..workdir.."service/?.lua;"..skynetdir.."../start_up/?.lua;"..workdir.. "service/?/?.lua;"
+luaservice = skynetdir.."service/?.lua;"..workdir.."center/service/?.lua;"..workdir.."common/service/?.lua;"..skynetdir.."../start_up/?.lua;"..workdir.."center/service/?/?.lua;"..workdir.."common/service/?/?.lua;"
 
 lualoader = skynetdir .. "lualib/loader.lua"
 lua_path = skynetdir.."lualib/?.lua;"..skynetdir.."lualib/?/init.lua;"..rootdir.."lualib/?.lua;"..rootdir.."lualib/?/init.lua;"..rootdir.."vendor/slg-navigation/?.lua;"..rootdir.."vendor/lua-zset/?.lua;"..workdir.."base/?.lua;"..datadir.."?.lua;";
@@ -31,10 +31,14 @@ mongodb_port = "27017"
 mongodb_user = ""
 mongodb_password = ""
 
--- redis etc
+-- redis etc（单机默认与全局共享 Redis 共用；多机部署时单独指定 global_redis_host）
 redis_host = "127.0.0.1"
 redis_port = 6379
 redis_password = ""
+-- global_redis_host = "127.0.0.1"
+-- global_redis_port = 6379
+-- global_redis_password = ""
+-- global_redis_db = 0
 
 -- 协议路径
 pbpath = rootdir .. "game_common/pb/"

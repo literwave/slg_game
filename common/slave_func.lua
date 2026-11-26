@@ -22,7 +22,7 @@ local function try_get_gate_info(server_id)
 end
 
 local acc_type2_module = {
-	[1] = Import("../logic/service/logind/module/login/pc.lua"),
+	[1] = Import("../logic/game/service/logind/module/login/pc.lua"),
 	-- [2] = Import("../logic/module/login/wechat.lua")
 }
 

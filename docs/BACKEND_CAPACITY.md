@@ -9,7 +9,7 @@
 - **排行榜条目增量保存**：分数上报合并后异步发送；查询仍获取返回结果。脏状态和持久化更新细化到榜单条目，减少修改一名玩家时重写整张榜单的开销。
 - **有界导航缓存**：地块占用索引代替逐城反查；默认最多缓存 4 份联盟导航，另有 1 份公共导航，`world_nav_cache_limit` 可配置为 1～32。淘汰时复用原生内存、差量修改权限格，但仍须全图重算连通性。它限制内存；超过缓存数量的联盟频繁轮转会增加 CPU 开销，不能据此保证吞吐提高。临时开放主城或关隘时禁止挂起、RPC 和重入，异常必须恢复阻挡与连通性。
 - **活动行军集合**：世界帧只遍历正在移动的部队，暂停、等待、恢复、到达、回城和删除同步维护集合。世界帧同样禁止挂起和重入，失败后恢复 API、批量推送状态，并允许下一帧继续。
-- **省去重复工作**：已初始化且位置不变的视野更新直接返回空差异；实体进入、离开仍由原事件链维护。原生 JPS 保留寻路算法，仅清理本次访问过的搜索槽位，不再每次清空整张百万格地图的父节点和开放集合数组。
+- **省去重复工作**：已初始化且位置不变的视野更新直接返回空差异；实体进入、离开仍由原事件链维护。寻路库不改，每次原生搜索仍清空整图缓冲。业务侧给每份导航视图一个代次，障碍或连通性变化就加一代；同一代、同一起终点和忽略格复用上次路线。
 
 这些约束是正确性边界，不应为了降低耗时而跳过保存确认、取消流水号检查或允许共享导航对象在临时修改期间挂起。本轮单元回归：**349 项通过**。
 
@@ -76,8 +76,8 @@ python3 test/bench/run_capacity.py --users 1500 --duration 60 --ramp 30 --accoun
 复现当前实现：
 
 ~~~sh
-skynet/3rd/lua/lua test/bench/bench_world_capacity.lua nav logic/service/world/module/map/mgr.lua 1000 24
-skynet/3rd/lua/lua test/bench/bench_world_capacity.lua aoi logic/service/world/module/aoi/mgr.lua 100000 100
+skynet/3rd/lua/lua test/bench/bench_world_capacity.lua nav logic/game/service/world/module/map/mgr.lua 1000 24
+skynet/3rd/lua/lua test/bench/bench_world_capacity.lua aoi logic/game/service/world/module/aoi/mgr.lua 100000 100
 ~~~
 
 原生搜索缓冲补充对照：同一张 1000×1000 地图、同一批 2000 条短路径，总 CPU 耗时从 2386.230 ms 降到 1753.502 ms（下降 26.5%），P50 从 0.977 ms 降到 0.584 ms，P99 从 4.041 ms 到 3.987 ms。完整路径结果一致，P99 长尾仍主要受实际搜索影响。

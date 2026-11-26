@@ -1,7 +1,7 @@
 -- item/mgr.lua 的消耗逻辑：合并同类消耗、先整体校验再扣、扣到 0 的道具删除
 -- 依赖都换成假的，只加载 mgr.lua 本身
 
-local MGR_FILE = "logic/service/agent/module/item/mgr.lua"
+local MGR_FILE = "logic/game/service/agent/module/item/mgr.lua"
 
 local function setup()
 	local env = setmetatable({}, {__index = _G})

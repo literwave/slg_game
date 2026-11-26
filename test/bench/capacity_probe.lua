@@ -1,6 +1,6 @@
 -- Test-only observer, loaded by the private capacity configuration.
 local skynet = require "skynet"
-local json = require "capacity_json"
+local json = require "cjson"
 local function call(name, command, ...)
     local address = type(name) == "number" and name or skynet.localname(name)
     if not address then return nil end

@@ -13,7 +13,7 @@ local function fixture()
         if name == "skynet" then return skynet end
         return require(name)
     end
-    local A = load_module("logic/service/world/module/aoi/mgr.lua", {
+    local A = load_module("logic/game/service/world/module/aoi/mgr.lua", {
         require=req,
         agent_list={"agent"},
         CONST=load_module("logic/define/const.lua"),
@@ -22,7 +22,7 @@ local function fixture()
         TIME={now=function() return 0 end},
         ENCOUNTER_MGR={unindex=noop, index_at=noop, touch=noop},
     })
-    local U = load_module("logic/service/world/module/user/mgr.lua", {
+    local U = load_module("logic/game/service/world/module/user/mgr.lua", {
         require=req, LOG={_debug=noop}, AOI_MGR=A,
     })
     A.upsert_city(8, 1, 0, {name="city", level=1})

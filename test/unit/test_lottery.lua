@@ -1,6 +1,6 @@
 -- 点将：按道具消耗扣费，奖励由响应列表展示，不重复推通用弹窗。
 
-local FILE = "logic/service/agent/module/lottery/lottery.lua"
+local FILE = "logic/game/service/agent/module/lottery/lottery.lua"
 
 local function setup(opt)
 	opt = opt or {}

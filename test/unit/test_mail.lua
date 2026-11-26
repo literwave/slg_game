@@ -103,8 +103,8 @@ local function setup(opts)
 		assert(loadfile(path, "t", env))()
 		return env
 	end
-	shared.USER_MGR = load_mod("logic/service/mail/module/user/mgr.lua")
-	shared.MAIL_MGR = load_mod("logic/service/mail/module/mail/mgr.lua")
+	shared.USER_MGR = load_mod("logic/game/service/mail/module/user/mgr.lua")
+	shared.MAIL_MGR = load_mod("logic/game/service/mail/module/mail/mgr.lua")
 	shared.MAIL_MGR.__init__()
 	local U, M = shared.USER_MGR, shared.MAIL_MGR
 

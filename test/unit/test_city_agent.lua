@@ -8,7 +8,7 @@ end
 local function fixture(options)
     options=options or {}
     local saved_reports = {_reports = {}, _next_id = 0}
-    local pushes, calls, timers = {}, {}, {}
+    local pushes, calls, timers, forks = {}, {}, {}, {}
     local error_at, flushes, acked = nil, 0, 0
     local now = 10
     local C = load_module("logic/define/const.lua", {})
@@ -43,7 +43,10 @@ local function fixture(options)
             path = march.path, start_time = march.start_time, end_time = march.end_time,
             user_id=1, troop_idx=1, serial=self._data._march_serial, redeploy_round=march.redeploy_round}
     end
-    function troop:set_march(value) march = value; self._data._march_serial = self._data._march_serial + 1; self.troop_state = 1 end
+    function troop:set_march(value)
+        march = value; self._data._march_serial = self._data._march_serial + 1; self.troop_state = 1
+        self._data._siege_round, self._data._redeploy_round = value.siege_round or 0, value.redeploy_round or 0
+    end
     function troop:clear_march() march.state = 0 end
     function troop:get_march_pto() return {state = march.state, targetType = march.target_type, troopState = self.troop_state, endTime = march.end_time} end
     function troop:get_pto_info() return {troopIdx = 1, troopState = self.troop_state} end
@@ -58,13 +61,25 @@ local function fixture(options)
     local receipts={}
     local sky = {localname = function() return ".world" end, self = function() return "agent" end,
         timeout = function(_, fn) timers[#timers + 1] = fn end, error = function() end,
+        fork = function(fn) forks[#forks + 1] = fn end,
         send = function(_, _, cmd, ...) calls[#calls + 1] = cmd end}
     sky.call = function(_, _, cmd, ...)
         calls[#calls + 1] = cmd
         local args = {...}
+        if cmd == "city_target" then
+            local id,uid,pos=args[1],args[2],args[3]
+            assert(uid==1)
+            if id~=501 or not pos or pos.x~=12 or pos.y~=0 then return nil,"只能从城池攻城入口出征" end
+            return {x=10,y=0,round=1,entrance={x=12,y=0}}
+        end
+        if cmd == "find_city_march_path" then
+            assert(args[1]==1 and args[4]==501 and args[5]==12 and args[6]==0 and args[7]==1,
+                "dispatch must preserve the chosen entrance and ownership round")
+            return {{_x=args[2],_y=args[3]},{_x=args[5],_y=args[6]}}
+        end
         if cmd == "redeploy_target" then
             if error_at == "deployment_lookup" then error("world unavailable") end
-            if options.captured or options.allied_first then return {x=10,y=0,round=2} end
+            if options.captured or options.allied_first or options.round_changed_ally then return {x=10,y=0,round=2} end
             return nil, "只能调动至本盟城池"
         end
         if cmd == "arrive_redeploy" then
@@ -73,9 +88,18 @@ local function fixture(options)
             return true
         end
         if cmd == "siege_troop" then if error_at=="siege" then error("AOI unavailable") end; return true end
+        if cmd == "standby_troop" then
+            if error_at == "standby" then error("AOI unavailable") end
+            assert(args[1].target_type==4 and args[1].target_id==0 and args[1].state==2)
+            assert(args[2]==args[1].serial-1)
+            return true
+        end
         if cmd == "attack_city" then
+            local x,y=troop:get_end_pos()
+            assert(args[2].pos.x==x and args[2].pos.y==y, "settlement must carry authoritative troop endpoint")
             if error_at == "battle" then error("world connection lost") end
             if options.allied_first then return nil,"不能攻打本盟城池" end
+            if options.round_changed_ally or options.round_changed_other then return nil,"城池归属已变化，攻城结束" end
             local seq=args[2].seq
             local receipt=receipts[seq]
             if not receipt then
@@ -89,6 +113,9 @@ local function fixture(options)
                 if seq>1 then receipt.result.atk_left[1]=math.max(0,args[2].side.units[1].soldier-10) end
                 if receipt.phase=="wall" then receipt.result.atk_left[1]=args[2].side.units[1].soldier end
                 if options.loss_at==seq then receipt.result.result=2;receipt.continue_siege=false end
+                receipt.breached = (options.captured or options.neutral_breach) and not receipt.continue_siege
+                    and receipt.result.result==1 or false
+                receipt.captured = receipt.breached and options.captured or false
                 receipts[seq]=receipt
             end
             return receipt
@@ -98,7 +125,10 @@ local function fixture(options)
             return {{_x = 8, _y = 0}, {_x = 0, _y = 0}}
         end
         if cmd == "start_march" then if error_at == "start_rpc" then error("start RPC lost") end; return error_at ~= "start" end
-        if cmd == "ack_city_attack" then acked = acked + 1; return true end
+        if cmd == "ack_city_attack" then
+            if error_at == "ack" then error("city lock unavailable") end
+            acked = acked + 1; return true
+        end
         error("unexpected world call " .. cmd)
     end
     local shared = {CONST = C, require = function(name) if name == "skynet" then return sky end; return require(name) end,
@@ -111,19 +141,34 @@ local function fixture(options)
             get_level = function() return 1 end} end},
         USER_MGR = {try_init_user = function() return user end, get_fd_by_user_id = function() return 7 end,
             tell_me = function() end, get_user_by_fd = function() return user end},
-        TROOP_MGR = {get_troop = function() return troop end, get_user_troops = function() return {troop} end},
+        TROOP_MGR = {get_troop = function() return troop end, get_cached_troop = function() return troop end,
+            get_user_troops = function() return {troop} end},
         for_caller = setmetatable({}, {__index = function(_, name) return function(_, packet)
             pushes[#pushes + 1] = {name = name, packet = packet} end end}),
-        for_maker = {}, EVENT = {listen = function() end},
+        for_maker = {}, EVENT = {listen = function() end, dispatch = function() end},
     }
     shared.MARCH_PATH = load_module("common/march_path.lua", shared)
-    shared.REPORT_MGR = load_module("logic/service/agent/module/report/mgr.lua", shared)
-    shared.BATTLE_MGR = load_module("logic/service/agent/module/battle/mgr.lua", shared)
-    shared.MARCH_MGR = load_module("logic/service/agent/module/march/mgr.lua", shared)
+    shared.REPORT_MGR = load_module("logic/game/service/agent/module/report/mgr.lua", shared)
+    shared.BATTLE_MGR = load_module("logic/game/service/agent/module/battle/mgr.lua", shared)
+    shared.MARCH_MGR = load_module("logic/game/service/agent/module/march/mgr.lua", shared)
     shared.clock = function(value) now=value end
+    shared.forks, shared.sky = forks, sky
     shared.MARCH_MGR.__init__()
     return shared, troop, saved_reports, pushes, calls, timers,
         function(value) error_at = value end, function() return flushes, acked end
+end
+
+function T.city_dispatch_uses_selected_entrance_and_rejects_center_without_moving()
+    for _,pos in ipairs({false,{x=10,y=0},{x=12,y=1}}) do
+        local S,troop,_,_,calls=fixture()
+        S.for_maker.c2s_march(7,{troopIdx=1,targetType=5,targetId=501,targetPos=pos or nil})
+        assert(troop._data._march_serial==1 and troop:get_end_pos()==8)
+        assert(#calls==1 and calls[1]=="city_target")
+    end
+    local S,troop,_,_,calls=fixture()
+    S.for_maker.c2s_march(7,{troopIdx=1,targetType=5,targetId=501,targetPos={x=12,y=0}})
+    assert(troop._data._march_serial==2 and troop:get_end_pos()==12 and troop:get_target_id()==501)
+    assert(calls[1]=="city_target" and calls[2]=="find_city_march_path" and calls[3]=="start_march")
 end
 
 local function finish_siege(S)
@@ -307,15 +352,15 @@ function T.presentation_failure_preserves_next_round_and_previous_losses()
     assert(troop._data._march_serial==3 and reports._next_id==2 and troop.positions[1]._soldier_cnt==75)
 end
 
-function T.captured_city_keeps_troop_deployed_instead_of_starting_return()
+function T.captured_city_keeps_troop_at_entrance_instead_of_teleporting_into_city()
     local S,troop,reports,pushes,calls=fixture({captured=true})
     finish_siege(S)
-    assert(troop:get_target_type()==6 and troop:get_march_state()==2 and troop:get_troop_state()==2)
-    assert(troop:get_end_pos()==10 and troop:get_target_id()==501)
-    assert(troop._data._march_serial==2 and troop:get_march_info().redeploy_round==2)
+    assert(troop:get_target_type()==4 and troop:get_march_state()==2 and troop:get_troop_state()==2)
+    assert(troop:get_end_pos()==8 and troop:get_target_id()==0 and #troop:get_march_info().path==1)
+    assert(troop._data._march_serial==2 and troop._data._redeploy_round==0 and troop._data._siege_round==0)
     assert(reports._next_id==1 and troop.positions[1]._soldier_cnt==80)
     assert(pushes[#pushes].packet.marchInfo.troopState==2)
-    for _,cmd in ipairs(calls) do assert(cmd~="start_march", "胜利驻留不能偷偷发起回城") end
+    for _,cmd in ipairs(calls) do assert(cmd~="start_march" and cmd~="arrive_redeploy", "胜利待命不能发起回城或入城") end
     S.MARCH_MGR.on_arrive(1,1,troop:get_end_time())
     assert(reports._next_id==1 and troop._data._march_serial==2)
 end
@@ -323,7 +368,7 @@ end
 function T.ally_captures_first_remaining_siege_troop_stays_without_another_battle()
     local S,troop,reports=fixture({allied_first=true})
     finish_siege(S)
-    assert(troop:get_target_type()==6 and troop:get_troop_state()==2 and troop:get_end_pos()==10)
+    assert(troop:get_target_type()==4 and troop:get_troop_state()==2 and troop:get_end_pos()==8)
     assert(reports._next_id==0 and troop.positions[1]._soldier_cnt==100)
 end
 
@@ -333,21 +378,122 @@ function T.defeated_troop_still_returns_even_if_alliance_now_owns_city()
     assert(troop:get_target_type()==1 and troop:get_troop_state()==1 and reports._next_id==1)
 end
 
-function T.deployment_failure_resumes_persisted_stay_without_duplicate_battle()
+function T.standby_failure_resumes_persisted_stay_without_duplicate_battle()
     local S,troop,reports,_,_,_,fault=fixture({captured=true})
-    fault("deployment_arrival"); finish_siege(S)
-    assert(troop:get_target_type()==6 and troop:get_troop_state()==2 and reports._next_id==1)
+    fault("standby"); finish_siege(S)
+    assert(troop:get_target_type()==4 and troop:get_troop_state()==2 and reports._next_id==1)
     fault(nil); S.MARCH_MGR.on_arrive(1,1,troop:get_end_time())
-    assert(troop:get_target_type()==6 and troop._data._march_serial==2 and reports._next_id==1)
+    assert(troop:get_target_type()==4 and troop._data._march_serial==2 and reports._next_id==1)
     assert(troop.positions[1]._soldier_cnt==80)
 end
 
 function T.city_lookup_failure_keeps_original_receipt_for_stay_retry()
-    local S,troop,reports,_,_,_,fault=fixture({captured=true})
+    local S,troop,reports,_,_,_,fault=fixture({round_changed_ally=true})
     fault("deployment_lookup"); finish_siege(S)
-    assert(troop:get_target_type()==5 and troop._data._march_serial==1 and reports._next_id==1)
+    assert(troop:get_target_type()==5 and troop._data._march_serial==1 and reports._next_id==0)
     fault(nil); finish_siege(S)
-    assert(troop:get_target_type()==6 and reports._next_id==1 and troop.positions[1]._soldier_cnt==80)
+    assert(troop:get_target_type()==4 and reports._next_id==0 and troop.positions[1]._soldier_cnt==100)
+end
+
+function T.neutral_breach_stays_but_unrelated_ownership_change_returns()
+    local S,troop,reports=fixture({neutral_breach=true})
+    finish_siege(S)
+    assert(troop:get_target_type()==4 and troop:get_end_pos()==8 and reports._next_id==1)
+    local U,other,none=fixture({round_changed_other=true})
+    finish_siege(U)
+    assert(other:get_target_type()==1 and none._next_id==0)
+end
+
+function T.standby_snapshot_failure_recovers_on_login_without_new_battle_or_march()
+    local S,troop,reports,_,calls=fixture({captured=true})
+    local flush=S.MONGO_SLAVE.flush_snapshot
+    S.MONGO_SLAVE.flush_snapshot=function()
+        if troop:get_target_type()==4 then error("snapshot failed") end
+        return flush()
+    end
+    finish_siege(S)
+    assert(troop:get_target_type()==4 and troop:get_end_pos()==8 and #S.forks==0)
+    for _,cmd in ipairs(calls) do assert(cmd~="standby_troop" and cmd~="ack_city_attack") end
+    S.MONGO_SLAVE.flush_snapshot=flush
+    S.USER_MGR.sync_city_aoi=function() end
+    S.MARCH_MGR.on_user_login(1)
+    assert(reports._next_id==1 and troop._data._march_serial==2 and #S.forks==1)
+    assert(calls[#calls]=="standby_troop")
+    for _,cmd in ipairs(calls) do assert(cmd~="start_march" and cmd~="arrive_redeploy") end
+end
+
+function T.standby_yields_cannot_publish_or_park_over_a_new_order()
+    for _,point in ipairs({"snapshot","aoi","ownership"}) do
+        local S,troop,_,pushes=fixture(point=="ownership" and {round_changed_ally=true} or {captured=true})
+        local flush,call=S.MONGO_SLAVE.flush_snapshot,S.sky.call
+        S.MONGO_SLAVE.flush_snapshot=function()
+            if point=="snapshot" and troop:get_target_type()==4 then coroutine.yield("suspended") end
+            return flush()
+        end
+        S.sky.call=function(addr,proto,cmd,...)
+            if (point=="aoi" and cmd=="standby_troop") or (point=="ownership" and cmd=="redeploy_target") then
+                coroutine.yield("suspended")
+            end
+            return call(addr,proto,cmd,...)
+        end
+        local co=coroutine.create(function() finish_siege(S) end)
+        local ok,why=coroutine.resume(co)
+        assert(ok and why=="suspended")
+        local count=#pushes
+        troop:set_march({state=1,target_type=1,target_id=0,path={{_x=8,_y=0},{_x=0,_y=0}},start_time=15,end_time=30})
+        local serial=troop._data._march_serial
+        assert(coroutine.resume(co) and coroutine.status(co)=="dead")
+        assert(troop:get_target_type()==1 and troop._data._march_serial==serial and #pushes==count and #S.forks==0)
+    end
+end
+
+function T.standby_ack_does_not_block_orders_or_clear_new_receipts()
+    local S,troop,_,pushes,_,_,_,stats=fixture({captured=true})
+    finish_siege(S)
+    local _,acked=stats()
+    assert(acked==0 and #S.forks==1 and pushes[#pushes].packet.marchInfo.troopState==2)
+    local call=S.sky.call
+    S.sky.call=function(addr,proto,cmd,...)
+        if cmd=="ack_city_attack" then coroutine.yield("city_locked") end
+        return call(addr,proto,cmd,...)
+    end
+    local co=coroutine.create(S.forks[1]); local ok,why=coroutine.resume(co)
+    assert(ok and why=="city_locked")
+    S.for_maker.c2s_march(7,{troopIdx=1,targetType=1,targetId=0})
+    assert(troop:get_target_type()==1 and troop._data._march_serial==3)
+    troop._data._siege_city,troop._data._siege_seq=502,9
+    assert(coroutine.resume(co) and coroutine.status(co)=="dead")
+    assert(troop._data._siege_city==502 and troop._data._siege_seq==9)
+end
+
+function T.standby_ack_is_bounded_and_login_retries_without_loading_departed_cache()
+    local S,troop,_,_,_,timers,fault=fixture({captured=true})
+    finish_siege(S)
+    fault("ack"); S.forks[1]()
+    local first_retry=#timers
+    timers[first_retry]()
+    timers[#timers]()
+    assert(#timers==first_retry+1 and troop._data._siege_city==501)
+    S.USER_MGR.sync_city_aoi=function() end
+    fault(nil); S.MARCH_MGR.on_user_login(1)
+    assert(#S.forks==2)
+    S.TROOP_MGR.get_cached_troop=function() return nil end
+    S.TROOP_MGR.get_troop=function() error("ACK must not load logged-out player") end
+    S.forks[2]()
+    assert(troop._data._siege_city==501, "detached cache must not be mutated by old ACK")
+end
+
+function T.standby_can_move_attack_again_and_return_from_its_entrance()
+    for _,action in ipairs({"move","attack","return"}) do
+        local S,troop=fixture({neutral_breach=true})
+        finish_siege(S)
+        S.forks[1]()
+        if action=="return" then S.for_maker.c2s_march(7,{troopIdx=1,targetType=1,targetId=0})
+        else S.for_maker.c2s_march(7,{troopIdx=1,targetType=action=="attack" and 5 or 4,
+            targetId=action=="attack" and 501 or 0,targetPos={x=12,y=0}}) end
+        assert(troop:get_march_state()==1 and troop._data._march_serial==3)
+        assert(troop:get_march_info().path[1]._x==8, "new order starts at the original entrance")
+    end
 end
 
 

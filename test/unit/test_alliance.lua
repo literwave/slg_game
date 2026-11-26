@@ -177,9 +177,9 @@ local function setup(opts)
 		assert(loadfile(path, "t", env))()
 		return env
 	end
-	shared.USER_MGR = load_mod("logic/service/union/module/user/mgr.lua")
-	shared.CHAT_MGR = load_mod("logic/service/union/module/chat/mgr.lua")
-	shared.ALLIANCE_MGR = load_mod("logic/service/union/module/alliance/mgr.lua")
+	shared.USER_MGR = load_mod("logic/game/service/union/module/user/mgr.lua")
+	shared.CHAT_MGR = load_mod("logic/game/service/union/module/chat/mgr.lua")
+	shared.ALLIANCE_MGR = load_mod("logic/game/service/union/module/alliance/mgr.lua")
 	shared.ALLIANCE_MGR.__init__()
 	shared.CHAT_MGR.__init__()
 	local U = shared.USER_MGR

@@ -43,4 +43,6 @@ user_data {
     _exp number
     _system_open_tbl system_open_map
     _marks mark_bag
+    _ban_until number
+    _ban_reason string
 }

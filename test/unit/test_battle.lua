@@ -30,7 +30,7 @@ local function setup()
 		get_monster_conf = function(id) return MONSTER[id] end,
 		get_skill_conf = function(id) return SKILL[id] end,
 	}
-	assert(loadfile("logic/service/battle/module/fight/mgr.lua", "t", env))()
+	assert(loadfile("logic/game/service/battle/module/fight/mgr.lua", "t", env))()
 	return env
 end
 

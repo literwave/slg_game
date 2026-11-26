@@ -2,6 +2,7 @@
 -- topologyVersion=2 使用不规则州域，禁止继续按半径100/285或扇区判定。
 -- regionRows[y+1] 每两个值为：结束列(不含)、州ID；找到第一个 x < row[i] 后返回 row[i+1]。
 -- footprintRadius 为方形占地半径：出生州 1 即 3×3，资源州 2 即 5×5，洛阳 4 即 9×9。
+-- attackEntrances 为指定攻城入口的绝对格坐标；只允许选择其中一格，禁止从任意外环自动接敌。
 
 return {
     ["version"] = 2,
@@ -7974,7 +7975,17 @@ return {
 },
             ["level"] = 5,
             ["axis"] = "x",
-            ["crossing"] = "pass"
+            ["crossing"] = "pass",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 694,
+                    ["y"] = 697
+                },
+                {
+                    ["x"] = 688,
+                    ["y"] = 697
+                }
+            }
         },
         {
             ["id"] = "pass-02",
@@ -7986,7 +7997,17 @@ return {
 },
             ["level"] = 5,
             ["axis"] = "y",
-            ["crossing"] = "pass"
+            ["crossing"] = "pass",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 506,
+                    ["y"] = 777
+                },
+                {
+                    ["x"] = 506,
+                    ["y"] = 771
+                }
+            }
         },
         {
             ["id"] = "pass-03",
@@ -7998,7 +8019,17 @@ return {
 },
             ["level"] = 5,
             ["axis"] = "x",
-            ["crossing"] = "pass"
+            ["crossing"] = "pass",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 261,
+                    ["y"] = 637
+                },
+                {
+                    ["x"] = 255,
+                    ["y"] = 637
+                }
+            }
         },
         {
             ["id"] = "pass-04",
@@ -8011,7 +8042,17 @@ return {
             ["level"] = 5,
             ["axis"] = "y",
             ["crossing"] = "bridge",
-            ["bridgeSpan"] = 10
+            ["bridgeSpan"] = 10,
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 256,
+                    ["y"] = 367
+                },
+                {
+                    ["x"] = 254,
+                    ["y"] = 358
+                }
+            }
         },
         {
             ["id"] = "pass-05",
@@ -8023,7 +8064,17 @@ return {
 },
             ["level"] = 5,
             ["axis"] = "y",
-            ["crossing"] = "pass"
+            ["crossing"] = "pass",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 522,
+                    ["y"] = 272
+                },
+                {
+                    ["x"] = 522,
+                    ["y"] = 266
+                }
+            }
         },
         {
             ["id"] = "pass-06",
@@ -8035,7 +8086,17 @@ return {
 },
             ["level"] = 5,
             ["axis"] = "x",
-            ["crossing"] = "pass"
+            ["crossing"] = "pass",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 761,
+                    ["y"] = 360
+                },
+                {
+                    ["x"] = 755,
+                    ["y"] = 360
+                }
+            }
         },
         {
             ["id"] = "pass-07",
@@ -8048,7 +8109,17 @@ return {
             ["level"] = 8,
             ["axis"] = "y",
             ["crossing"] = "bridge",
-            ["bridgeSpan"] = 12
+            ["bridgeSpan"] = 12,
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 551,
+                    ["y"] = 593
+                },
+                {
+                    ["x"] = 551,
+                    ["y"] = 583
+                }
+            }
         },
         {
             ["id"] = "pass-08",
@@ -8060,7 +8131,17 @@ return {
 },
             ["level"] = 8,
             ["axis"] = "x",
-            ["crossing"] = "pass"
+            ["crossing"] = "pass",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 411,
+                    ["y"] = 504
+                },
+                {
+                    ["x"] = 403,
+                    ["y"] = 504
+                }
+            }
         },
         {
             ["id"] = "pass-09",
@@ -8073,7 +8154,17 @@ return {
             ["level"] = 8,
             ["axis"] = "y",
             ["crossing"] = "bridge",
-            ["bridgeSpan"] = 12
+            ["bridgeSpan"] = 12,
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 528,
+                    ["y"] = 443
+                },
+                {
+                    ["x"] = 528,
+                    ["y"] = 433
+                }
+            }
         },
         {
             ["id"] = "pass-10",
@@ -8086,7 +8177,17 @@ return {
             ["level"] = 4,
             ["axis"] = "y",
             ["crossing"] = "bridge",
-            ["bridgeSpan"] = 10
+            ["bridgeSpan"] = 10,
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 897,
+                    ["y"] = 484
+                },
+                {
+                    ["x"] = 895,
+                    ["y"] = 475
+                }
+            }
         },
         {
             ["id"] = "pass-11",
@@ -8098,7 +8199,17 @@ return {
 },
             ["level"] = 4,
             ["axis"] = "x",
-            ["crossing"] = "pass"
+            ["crossing"] = "pass",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 723,
+                    ["y"] = 834
+                },
+                {
+                    ["x"] = 717,
+                    ["y"] = 834
+                }
+            }
         },
         {
             ["id"] = "pass-12",
@@ -8110,7 +8221,17 @@ return {
 },
             ["level"] = 4,
             ["axis"] = "x",
-            ["crossing"] = "pass"
+            ["crossing"] = "pass",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 301,
+                    ["y"] = 849
+                },
+                {
+                    ["x"] = 295,
+                    ["y"] = 850
+                }
+            }
         },
         {
             ["id"] = "pass-13",
@@ -8123,7 +8244,17 @@ return {
             ["level"] = 4,
             ["axis"] = "y",
             ["crossing"] = "bridge",
-            ["bridgeSpan"] = 10
+            ["bridgeSpan"] = 10,
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 99,
+                    ["y"] = 511
+                },
+                {
+                    ["x"] = 97,
+                    ["y"] = 502
+                }
+            }
         },
         {
             ["id"] = "pass-14",
@@ -8135,7 +8266,17 @@ return {
 },
             ["level"] = 4,
             ["axis"] = "x",
-            ["crossing"] = "pass"
+            ["crossing"] = "pass",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 287,
+                    ["y"] = 149
+                },
+                {
+                    ["x"] = 281,
+                    ["y"] = 149
+                }
+            }
         },
         {
             ["id"] = "pass-15",
@@ -8147,7 +8288,17 @@ return {
 },
             ["level"] = 4,
             ["axis"] = "x",
-            ["crossing"] = "pass"
+            ["crossing"] = "pass",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 682,
+                    ["y"] = 125
+                },
+                {
+                    ["x"] = 676,
+                    ["y"] = 125
+                }
+            }
         },
         {
             ["id"] = "pass-16",
@@ -8160,7 +8311,17 @@ return {
             ["level"] = 6,
             ["axis"] = "y",
             ["crossing"] = "bridge",
-            ["bridgeSpan"] = 10
+            ["bridgeSpan"] = 10,
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 715,
+                    ["y"] = 473
+                },
+                {
+                    ["x"] = 713,
+                    ["y"] = 464
+                }
+            }
         },
         {
             ["id"] = "pass-17",
@@ -8172,7 +8333,17 @@ return {
 },
             ["level"] = 6,
             ["axis"] = "x",
-            ["crossing"] = "pass"
+            ["crossing"] = "pass",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 372,
+                    ["y"] = 687
+                },
+                {
+                    ["x"] = 365,
+                    ["y"] = 689
+                }
+            }
         },
         {
             ["id"] = "pass-18",
@@ -8184,7 +8355,17 @@ return {
 },
             ["level"] = 6,
             ["axis"] = "x",
-            ["crossing"] = "pass"
+            ["crossing"] = "pass",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 449,
+                    ["y"] = 331
+                },
+                {
+                    ["x"] = 443,
+                    ["y"] = 331
+                }
+            }
         }
     },
     ["cities"] = {
@@ -8195,7 +8376,25 @@ return {
             ["level"] = 4,
             ["region"] = 0,
             ["footprintRadius"] = 1,
-            ["art"] = "town"
+            ["art"] = "town",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 838,
+                    ["y"] = 691
+                },
+                {
+                    ["x"] = 833,
+                    ["y"] = 696
+                },
+                {
+                    ["x"] = 830,
+                    ["y"] = 692
+                },
+                {
+                    ["x"] = 833,
+                    ["y"] = 689
+                }
+            }
         },
         {
             ["name"] = "徐州州府",
@@ -8204,7 +8403,25 @@ return {
             ["level"] = 4,
             ["region"] = 1,
             ["footprintRadius"] = 1,
-            ["art"] = "town"
+            ["art"] = "town",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 503,
+                    ["y"] = 885
+                },
+                {
+                    ["x"] = 501,
+                    ["y"] = 887
+                },
+                {
+                    ["x"] = 497,
+                    ["y"] = 884
+                },
+                {
+                    ["x"] = 500,
+                    ["y"] = 881
+                }
+            }
         },
         {
             ["name"] = "荆州州府",
@@ -8213,7 +8430,25 @@ return {
             ["level"] = 4,
             ["region"] = 2,
             ["footprintRadius"] = 1,
-            ["art"] = "town"
+            ["art"] = "town",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 169,
+                    ["y"] = 693
+                },
+                {
+                    ["x"] = 167,
+                    ["y"] = 696
+                },
+                {
+                    ["x"] = 163,
+                    ["y"] = 692
+                },
+                {
+                    ["x"] = 167,
+                    ["y"] = 689
+                }
+            }
         },
         {
             ["name"] = "益州州府",
@@ -8222,7 +8457,25 @@ return {
             ["level"] = 4,
             ["region"] = 3,
             ["footprintRadius"] = 1,
-            ["art"] = "town"
+            ["art"] = "town",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 169,
+                    ["y"] = 306
+                },
+                {
+                    ["x"] = 166,
+                    ["y"] = 310
+                },
+                {
+                    ["x"] = 161,
+                    ["y"] = 307
+                },
+                {
+                    ["x"] = 166,
+                    ["y"] = 304
+                }
+            }
         },
         {
             ["name"] = "凉州州府",
@@ -8231,7 +8484,25 @@ return {
             ["level"] = 4,
             ["region"] = 4,
             ["footprintRadius"] = 1,
-            ["art"] = "town"
+            ["art"] = "town",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 504,
+                    ["y"] = 114
+                },
+                {
+                    ["x"] = 500,
+                    ["y"] = 118
+                },
+                {
+                    ["x"] = 496,
+                    ["y"] = 114
+                },
+                {
+                    ["x"] = 499,
+                    ["y"] = 111
+                }
+            }
         },
         {
             ["name"] = "幽州州府",
@@ -8240,7 +8511,25 @@ return {
             ["level"] = 4,
             ["region"] = 5,
             ["footprintRadius"] = 1,
-            ["art"] = "town"
+            ["art"] = "town",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 837,
+                    ["y"] = 306
+                },
+                {
+                    ["x"] = 832,
+                    ["y"] = 311
+                },
+                {
+                    ["x"] = 830,
+                    ["y"] = 307
+                },
+                {
+                    ["x"] = 833,
+                    ["y"] = 304
+                }
+            }
         },
         {
             ["name"] = "河东都城",
@@ -8249,7 +8538,25 @@ return {
             ["level"] = 7,
             ["region"] = 6,
             ["footprintRadius"] = 2,
-            ["art"] = "county"
+            ["art"] = "county",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 599,
+                    ["y"] = 664
+                },
+                {
+                    ["x"] = 594,
+                    ["y"] = 670
+                },
+                {
+                    ["x"] = 589,
+                    ["y"] = 664
+                },
+                {
+                    ["x"] = 595,
+                    ["y"] = 659
+                }
+            }
         },
         {
             ["name"] = "关中都城",
@@ -8258,7 +8565,25 @@ return {
             ["level"] = 7,
             ["region"] = 7,
             ["footprintRadius"] = 2,
-            ["art"] = "county"
+            ["art"] = "county",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 316,
+                    ["y"] = 500
+                },
+                {
+                    ["x"] = 310,
+                    ["y"] = 505
+                },
+                {
+                    ["x"] = 306,
+                    ["y"] = 501
+                },
+                {
+                    ["x"] = 311,
+                    ["y"] = 496
+                }
+            }
         },
         {
             ["name"] = "河内都城",
@@ -8267,7 +8592,25 @@ return {
             ["level"] = 7,
             ["region"] = 8,
             ["footprintRadius"] = 2,
-            ["art"] = "county"
+            ["art"] = "county",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 599,
+                    ["y"] = 336
+                },
+                {
+                    ["x"] = 595,
+                    ["y"] = 340
+                },
+                {
+                    ["x"] = 589,
+                    ["y"] = 336
+                },
+                {
+                    ["x"] = 595,
+                    ["y"] = 331
+                }
+            }
         },
         {
             ["name"] = "洛阳",
@@ -8276,7 +8619,25 @@ return {
             ["level"] = 10,
             ["region"] = 9,
             ["footprintRadius"] = 4,
-            ["art"] = "capital"
+            ["art"] = "capital",
+            ["attackEntrances"] = {
+                {
+                    ["x"] = 506,
+                    ["y"] = 499
+                },
+                {
+                    ["x"] = 499,
+                    ["y"] = 507
+                },
+                {
+                    ["x"] = 493,
+                    ["y"] = 501
+                },
+                {
+                    ["x"] = 501,
+                    ["y"] = 493
+                }
+            }
         }
     },
     ["stages"] = {

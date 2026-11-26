@@ -36,7 +36,7 @@ local function load_aoi(options)
 		agent_list = {"agent"},
 		CONST = load_env("logic/define/const.lua"),
 		MARCH_PATH = load_env("common/march_path.lua"),
-		DATA_COMMON = {TROOP_STATE = {MARCH=1, STAY=2, SIEGE=4}, ENTITY_TYPE = {CITY = 1, TROOP = 2, ALLIANCE_CITY = 5}},
+		DATA_COMMON = {TARGET_TYPE = {MOVE=4,ATTACK_CITY=5}, TROOP_STATE = {MARCH=1, STAY=2, SIEGE=4}, ENTITY_TYPE = {CITY = 1, TROOP = 2, ALLIANCE_CITY = 5}},
 		TIME = {now = function() return 0 end},
 		ENCOUNTER_MGR = {
 			unindex = noop,
@@ -49,7 +49,7 @@ local function load_aoi(options)
 			advance = function() return {}, {} end,
 		},
 	}, {__index = _G})
-	assert(loadfile("logic/service/world/module/aoi/mgr.lua", "t", env))()
+	assert(loadfile("logic/game/service/world/module/aoi/mgr.lua", "t", env))()
 	package.loaded.skynet = prev_skynet
     env._test = {skynet=skynet, timers=timers, forks=forks}
 	return env
@@ -94,6 +94,30 @@ local function line(x0, x1)
 end
 
 local T = {}
+
+function T.siege_standby_preserves_entrance_is_idempotent_and_cannot_erase_new_march()
+    local A=load_aoi()
+    local touch=0
+    A.ENCOUNTER_MGR.index_at=function() touch=touch+1 end
+    A.ENCOUNTER_MGR.touch=function() touch=touch+1 end
+    local attack={user_id=1,troop_idx=1,target_type=5,target_id=501,state=2,serial=4,
+        path=line(0,8),start_time=1,end_time=2}
+    assert(A.siege_troop(attack,{x=10,y=0}))
+    local info={user_id=1,troop_idx=1,target_type=4,target_id=0,state=2,serial=5,
+        path={{_x=8,_y=0}},start_time=2,end_time=2}
+    assert(A.standby_troop(info,4) and A.standby_troop(info,4))
+    local e=A.runtime.entities[A.CONST.troop_entity_id(1,1)]
+    assert(e.x==8 and e.y==0 and e.troop_state==2 and not e.moving and e.target_type==4)
+    assert(not e.siege_target and not e.siege_pos and not e.deployed_city and not e.path and touch==0)
+    assert(has_pto(A.focus(8,8,0).enter,e.id))
+    A.start_march({user_id=1,troop_idx=1,target_type=4,serial=6,path=line(8,14),start_time=2,end_time=8})
+    assert(not A.standby_troop(info,4))
+    e=A.runtime.entities[e.id]
+    assert(e.moving and e.march_serial==6 and e.path[2]._x==14)
+    local restarted=load_aoi()
+    assert(restarted.standby_troop(info,4), "persisted standby restores after world restart without an old entity")
+    assert(restarted.runtime.entities[e.id].x==8)
+end
 
 function T.parked_troop_is_visible()
 	local A = load_aoi()
@@ -248,7 +272,7 @@ function T.hot_reload_preserves_march_arrival_and_existing_viewers()
 	A.step(4)
 	clear_sends()
 	-- 和热更相同，在原模块环境里重新执行文件，保留已经排队的世界帧。
-	assert(loadfile('logic/service/world/module/aoi/mgr.lua', 't', A))()
+	assert(loadfile('logic/game/service/world/module/aoi/mgr.lua', 't', A))()
 	local id = A.CONST.troop_entity_id(1, 1)
 	assert(#A.get_march_path(1, id) == 2, 'hot reload must preserve authoritative march')
 	local view = A.focus(8, 0, 0)
@@ -274,7 +298,7 @@ function T.hot_reload_preserves_stationary_entities_and_spatial_buckets()
 	A.park_troop(1, 1, 3, 0)
 	local before = A.focus(8, 0, 0)
 	assert(#before.enter == 2)
-	assert(loadfile('logic/service/world/module/aoi/mgr.lua', 't', A))()
+	assert(loadfile('logic/game/service/world/module/aoi/mgr.lua', 't', A))()
 	assert(#A.focus(9, 0, 0).enter == 2, 'new viewer must still find both entities by bucket')
 	clear_sends()
 	A.upsert_city(1, 2, 0, {name='主城', level=2})
@@ -374,7 +398,7 @@ end
 
 local function actual_encounters(A)
     local E = setmetatable({MARCH_PATH=A.MARCH_PATH, DATA_COMMON={TARGET_TYPE=dofile("game_common/server/enum/TargetTypeEnum.lua")}}, {__index=_G})
-    assert(loadfile("logic/service/world/module/encounter/mgr.lua", "t", E))()
+    assert(loadfile("logic/game/service/world/module/encounter/mgr.lua", "t", E))()
     A.ENCOUNTER_MGR = E
     A.DATA_COMMON.get_march_speed = function() return 1 end
     A.MAP_MGR = {find_march_path=function(_,sx,sy,ex,ey) return {{_x=sx,_y=sy},{_x=ex,_y=ey}} end}
@@ -386,6 +410,32 @@ local function moving(A, uid)
 end
 local function march(A, uid, target)
     A.start_march({user_id=uid,troop_idx=1,target_type=target or 5,path=line(0,4),start_time=0,end_time=4})
+end
+
+function T.attacking_again_from_same_entrance_does_not_trigger_an_encounter_or_duplicate_arrival()
+    local A=load_aoi(); actual_encounters(A)
+    local path={{_x=8,_y=0},{_x=8,_y=0}}
+    assert(A.start_march({user_id=2,troop_idx=1,serial=1,target_type=5,
+        path={{_x=8,_y=0},{_x=12,_y=0}},start_time=0,end_time=4}))
+    assert(A.start_march({user_id=1,troop_idx=1,serial=6,target_type=5,path=path,start_time=0,end_time=1}))
+    assert(#A._test.forks==0 and moving(A,1) and moving(A,2), "stationary attack is not a crossing march")
+    A.step(1); A.step(2)
+    assert(not moving(A,1) and #A._test.forks==0)
+    local arrivals=0
+    for _,s in ipairs(sends) do if s.cmd=="march_arrive" and s.user_id==1 then arrivals=arrivals+1 end end
+    assert(arrivals==1, "one new attack serial produces one arrival notification")
+    assert(not A.runtime.entities[A.CONST.troop_entity_id(1,1)].stationary_siege)
+end
+
+function T.stationary_city_attack_can_still_be_engaged_by_an_approaching_enemy()
+    local A=load_aoi(); actual_encounters(A)
+    assert(A.start_march({user_id=1,troop_idx=1,serial=6,target_type=5,
+        path={{_x=8,_y=0},{_x=8,_y=0}},start_time=0,end_time=1}))
+    assert(A.start_march({user_id=2,troop_idx=1,serial=1,target_type=5,
+        path={{_x=7.5,_y=0},{_x=8.5,_y=0}},start_time=0,end_time=1}))
+    A.step(0.6)
+    assert(#A._test.forks==1 and not moving(A,1) and not moving(A,2),
+        "zero-distance city attack must not grant encounter immunity")
 end
 
 function T.active_index_tracks_arrival_siege_return_hide_delete_and_replacement()

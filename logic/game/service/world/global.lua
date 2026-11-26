@@ -1,0 +1,27 @@
+
+LOG		= Import("../logic/base/log.lua")
+GAME		= Import("../logic/game.lua")
+CONST		= Import("../logic/define/const.lua")
+DATA_COMMON	= Import("../logic/define/data.lua")
+FUNCLIB 	= Import("../common/funclib.lua")
+TIME		= Import("../common/time.lua")
+MARCH_PATH	= Import("../common/march_path.lua")
+CB_MGR		= Import("../common/cb_mgr.lua")
+CALL_OUT	= Import("../common/call_out.lua")
+EVENT		= Import("../common/event.lua")
+
+MONGO_SLAVE	= Import("../logic/base/mongo_slave.lua")
+ORM		= Import("../orm/init.lua")
+USER_MGR	= Import("../logic/game/service/world/module/user/mgr.lua")
+
+QTREE		= Import("../logic/game/service/world/module/qtree/base.lua")
+MAP_BASE	= Import("../logic/game/service/world/module/map/base.lua")
+MAP_MGR		= Import("../logic/game/service/world/module/map/mgr.lua")
+SCENE_BASE	= Import("../logic/game/service/world/module/scene/base.lua")
+SCENE_MGR	= Import("../logic/game/service/world/module/scene/mgr.lua")
+ENTITY_MGR	= Import("../logic/game/service/world/module/entity/mgr.lua")
+ENCOUNTER_MGR	= Import("../logic/game/service/world/module/encounter/mgr.lua")
+AOI_MGR		= Import("../logic/game/service/world/module/aoi/mgr.lua")
+LAND_MGR	= Import("../logic/game/service/world/module/land/mgr.lua")
+CITY_MGR	= Import("../logic/game/service/world/module/city/mgr.lua")
+

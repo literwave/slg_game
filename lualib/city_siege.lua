@@ -1,6 +1,14 @@
 -- 联盟城池的纯数据规则。数据库和服务调用由 world 管理。
 local M = {}
 
+-- 攻城只能到配置的入口，不能把任意城外格或中心点当作入口。
+function M.attack_entrance(city, x, y)
+    if type(x) ~= "number" or type(y) ~= "number" or x % 1 ~= 0 or y % 1 ~= 0 then return nil end
+    for _, pos in ipairs(city.attackEntrances or {}) do
+        if pos.x == x and pos.y == y then return {x = x, y = y} end
+    end
+end
+
 function M.copy(value)
     if type(value) ~= "table" then return value end
     local out = {}
@@ -100,7 +108,7 @@ function M.settle(state, conf, actor, damage, won)
         local key = tostring(actor.uid)
         local previous = state.ranks[key]
         state.ranks[key] = {uid = actor.uid, name = actor.name, allianceId = actor.alliance.id,
-            allianceName = actor.alliance.name, damage = (previous and previous.damage or 0) + damage}
+            allianceName = actor.alliance.id > 0 and actor.alliance.name or "", damage = (previous and previous.damage or 0) + damage}
     end
     if not won then return end
     if guards then
@@ -110,17 +118,24 @@ function M.settle(state, conf, actor, damage, won)
     state.durability = math.max(0, state.durability - damage)
     if state.durability > 0 then return end
     local ranks, round = M.ranks(state), state.round
-    state.alliance_id, state.alliance_name = actor.alliance.id, actor.alliance.name
+    local evictions = {}
+    for key, entry in pairs(state.deploys or {}) do
+        if entry.active then evictions[key] = {uid = entry.uid, idx = entry.idx, seq = entry.seq} end
+    end
+    -- 独立玩家攻破后仍为中立城；奖励按个人伤害榜发放，不产生“0号联盟”。
+    state.alliance_id = actor.alliance.id
+    state.alliance_name = actor.alliance.id > 0 and actor.alliance.name or ""
     state.team_left, state.durability = conf.TeamCount, conf.Durability
     state.round, state.ranks, state.deploys = round + 1, {}, {}
     local rewards = {}
     for _, entry in ipairs(conf.RankReward or {}) do rewards[entry.rank] = M.copy(entry.reward) end
-    return {round = round, rankList = ranks, breakUid = actor.uid, breakName = actor.name, rewards = rewards}
+    return {round = round, rankList = ranks, breakUid = actor.uid, breakName = actor.name, rewards = rewards,
+        evictions = evictions}
 end
 
 -- 地图美术等级与攻城等级分开：美术可有 10 级，攻城使用该类型已配置的最高档。
 function M.placements(campaign, configs, types, base, side)
-    local list, seen = {}, {}
+    local list, seen, entrances = {}, {}, {}
     local art_type = {town = types.COUNTY, county = types.COMMANDERY, capital = types.CAPITAL}
     local function add(row, city_type)
         city_type = row.cityType or city_type
@@ -134,8 +149,20 @@ function M.placements(campaign, configs, types, base, side)
         seen[id] = true
         -- 关隘未单列 footprintRadius 时，按客户端城墙美术等级取占地，不能一律当成 3×3。
         local radius = row.footprintRadius or (row.level >= 10 and 4 or row.level >= 8 and 3 or row.level >= 5 and 2 or 1)
+        assert(type(row.attackEntrances) == "table" and #row.attackEntrances > 0, "missing city attack entrances")
+        local points = {}
+        for _, pos in ipairs(row.attackEntrances) do
+            local x, y = pos.x, pos.y
+            assert(type(x) == "number" and type(y) == "number" and x % 1 == 0 and y % 1 == 0
+                and x >= 0 and y >= 0 and x < campaign.width and y < campaign.height, "invalid city attack entrance")
+            assert(math.abs(x - row.x) > radius or math.abs(y - row.y) > radius, "attack entrance inside city")
+            local key = y * side + x
+            assert(not entrances[key], "duplicate city attack entrance")
+            entrances[key] = true
+            points[#points + 1] = {x = x, y = y}
+        end
         list[#list + 1] = {id = id, city_type = city_type, level = level, map_level = row.level,
-            x = row.x, y = row.y, name = row.name, radius = radius}
+            x = row.x, y = row.y, name = row.name, radius = radius, attackEntrances = points}
     end
     for _, row in ipairs(campaign.cities or {}) do add(row, art_type[row.art]) end
     for _, row in ipairs(campaign.gates or {}) do add(row, types.PASS) end

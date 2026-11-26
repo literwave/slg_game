@@ -1,6 +1,6 @@
 -- 已拥有的武将奖励按 Hero.Convert 换成碎片
 
-local MGR_FILE = "logic/service/agent/module/reward/mgr.lua"
+local MGR_FILE = "logic/game/service/agent/module/reward/mgr.lua"
 
 if not table.deepcopy then
 	function table.deepcopy(t)

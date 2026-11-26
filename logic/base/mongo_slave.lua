@@ -33,8 +33,15 @@ flush_scheduled = false
 flush_lock = queue()
 flush_running = false
 flush_epoch = 0
-local flush_cd = 5
-local BACKGROUND_LIMIT = 64
+flush_stats = flush_stats or {count = 0, errors = 0, ops = 0}
+local function env_pos_int(name, default)
+	local v = skynet.getenv and tonumber(skynet.getenv(name))
+	if v and v >= 1 then return math.floor(v) end
+	return default
+end
+local flush_delay = env_pos_int("mongo_flush_delay", 50)
+local flush_cd = env_pos_int("mongo_flush_cd", 50)
+local BACKGROUND_LIMIT = env_pos_int("mongo_batch_limit", 64)
 
 local function enqueue(col, cmd)
 	if not all_cmd_tbl[col] then
@@ -50,8 +57,8 @@ local function schedule_flush(delay, replace)
 	flush_epoch = flush_epoch + 1
 	local epoch = flush_epoch
 	flush_scheduled = true
-	-- 50ms 内的连续属性变化合并为一轮；显式 flush_sync 不等待该窗口。
-	skynet.timeout(delay or 5, function()
+	-- 默认 500ms（可通过 mongo_flush_delay 配置）内的连续属性变化合并为一轮；显式 flush_sync/flush_snapshot 不等待该窗口。
+	skynet.timeout(delay or flush_delay, function()
 		if epoch ~= flush_epoch then return end
 		flush_scheduled = false
 		flush()
@@ -65,13 +72,21 @@ local function pending_data()
 end
 
 local function take_cmds(limit)
-	for _, doc in ipairs(orm.drain(limit)) do
-		enqueue(doc.col, {
-			key = doc.key,
-			op_type = "$set",
-			field_str = "dat",
-			value = doc.dat,
-		})
+	if orm.drain_ops then
+		for _, op in ipairs(orm.drain_ops(limit)) do
+			local col = op.col
+			op.col = nil
+			enqueue(col, op)
+		end
+	else
+		for _, doc in ipairs(orm.drain(limit)) do
+			enqueue(doc.col, {
+				key = doc.key,
+				op_type = "$set",
+				field_str = "dat",
+				value = doc.dat,
+			})
+		end
 	end
 	local compacted, columns = {}, {}
 	for col, commands in pairs(all_cmd_tbl) do
@@ -110,8 +125,12 @@ local function run_flush(mode)
 			local limit = mode == "background" and BACKGROUND_LIMIT or nil
 			local sending = take_cmds(limit)
 			while sending do
+				local op_count = 0
+				for _, list in pairs(sending) do op_count = op_count + #list end
 				local saved, err = pcall(skynet.call, ".mongodb", "lua", "save_data", sending)
+				flush_stats.count = flush_stats.count + 1
 				if not saved or err ~= true then
+					flush_stats.errors = flush_stats.errors + 1
 					-- Failed old operations precede remaining/new operations on retry.
 					for col, commands in pairs(all_cmd_tbl) do
 						local old = sending[col] or {}
@@ -121,6 +140,7 @@ local function run_flush(mode)
 					all_cmd_tbl = sending
 					error(err or "MongoDB save failed", 0)
 				end
+				flush_stats.ops = flush_stats.ops + op_count
 				if mode ~= "all" then break end
 				sending = take_cmds()
 			end
@@ -268,6 +288,21 @@ function common_del_many(col, key_tbl)
 	for key in pairs(key_tbl) do
 		del_doc(col, key)
 	end
+end
+
+function stats()
+	local pending_cmds = 0
+	for _, list in pairs(all_cmd_tbl) do pending_cmds = pending_cmds + #list end
+	return {
+		pending_cmds = pending_cmds,
+		orm_dirty = orm.dirty_count and orm.dirty_count() or (orm.has_dirty() and 1 or 0),
+		flush_running = flush_running,
+		flush_delay = flush_delay,
+		batch_limit = BACKGROUND_LIMIT,
+		flush_count = flush_stats.count,
+		flush_errors = flush_stats.errors,
+		flushed_ops = flush_stats.ops,
+	}
 end
 
 function system_startup()

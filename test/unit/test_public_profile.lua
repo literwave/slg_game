@@ -33,7 +33,7 @@ local function fixture()
 		EVENT = {register = function() end}, for_maker = {},
 		for_caller = {s2c_req_other_user = function(fd, packet) sent[#sent + 1] = {fd = fd, packet = packet} end},
 	}, {__index = _G})
-	assert(loadfile("logic/service/agent/module/user/mgr.lua", "t", env))()
+	assert(loadfile("logic/game/service/agent/module/user/mgr.lua", "t", env))()
 	env.__init__()
 	env.fd_to_user_id[7] = 55
 	return env, rows, sent, calls, function(fn) during_read = fn end, timers, controls

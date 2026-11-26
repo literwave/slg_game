@@ -12,11 +12,11 @@ local function load_map()
 		cls_object = env.cls_object,
 		Super = env.Super,
 	}, {__index = env})
-	assert(loadfile("logic/service/world/module/bit_set/base.lua", "t", bitset))()
+	assert(loadfile("logic/game/service/world/module/bit_set/base.lua", "t", bitset))()
 	env.Import = function()
 		return bitset
 	end
-	assert(loadfile("logic/service/world/module/map/base.lua", "t", env))()
+	assert(loadfile("logic/game/service/world/module/map/base.lua", "t", env))()
 	return env
 end
 

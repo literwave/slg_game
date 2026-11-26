@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="SLG Game Server Emblem">
+  <defs>
+    <!-- 深玄黑底色渐变 -->
+    <radialGradient id="bgGlow" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#252E3B" />
+      <stop offset="55%" stop-color="#131922" />
+      <stop offset="100%" stop-color="#0A0E14" />
+    </radialGradient>
+
+    <!-- 烽火暖金光晕 -->
+    <radialGradient id="emberGlow" cx="50%" cy="48%" r="42%">
+      <stop offset="0%" stop-color="#FF9E3D" stop-opacity="0.34" />
+      <stop offset="55%" stop-color="#D49B3E" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#D49B3E" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- 鎏金金属渐变 -->
+    <linearGradient id="goldMain" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FBE6A2" />
+      <stop offset="38%" stop-color="#DFB15B" />
+      <stop offset="72%" stop-color="#B8832E" />
+      <stop offset="100%" stop-color="#F3D282" />
+    </linearGradient>
+
+    <!-- 高光浅金 -->
+    <linearGradient id="goldLight" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFF2C2" />
+      <stop offset="100%" stop-color="#C99238" />
+    </linearGradient>
+
+    <!-- 暗铜阴影 -->
+    <linearGradient id="bronzeDark" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2A3340" />
+      <stop offset="100%" stop-color="#12171F" />
+    </linearGradient>
+
+    <!-- 烽火核心火光 -->
+    <radialGradient id="beaconFire" cx="50%" cy="60%" r="55%">
+      <stop offset="0%" stop-color="#FFF5C8" />
+      <stop offset="45%" stop-color="#FFB13B" />
+      <stop offset="100%" stop-color="#D94A1E" />
+    </radialGradient>
+
+    <!-- 盾牌裁切 -->
+    <clipPath id="badgeClip">
+      <rect x="8" y="8" width="240" height="240" rx="46" />
+    </clipPath>
+  </defs>
+
+  <!-- 外徽章底板 -->
+  <rect x="8" y="8" width="240" height="240" rx="46" fill="url(#bgGlow)" />
+
+  <!-- 背景六边形战略沙盘网格 -->
+  <g clip-path="url(#badgeClip)" stroke="#E2B86B" stroke-width="1" fill="none" opacity="0.12">
+    <polygon points="128,18 176,46 176,102 128,130 80,102 80,46" />
+    <polygon points="128,130 176,158 176,214 128,242 80,214 80,158" />
+    <polygon points="80,46 128,74 128,130 80,158 32,130 32,74" />
+    <polygon points="176,46 224,74 224,130 176,158 128,130 128,74" />
+    <polygon points="32,130 80,158 80,214 32,242 -16,214 -16,158" />
+    <polygon points="224,130 272,158 272,214 224,242 176,214 176,158" />
+  </g>
+
+  <!-- 中心暖光 -->
+  <circle cx="128" cy="126" r="102" fill="url(#emberGlow)" />
+
+  <!-- 外双层鎏金边框 -->
+  <rect x="8" y="8" width="240" height="240" rx="46" fill="none" stroke="url(#goldMain)" stroke-width="4" />
+  <rect x="17" y="17" width="222" height="222" rx="38" fill="none" stroke="url(#goldMain)" stroke-width="1.2" opacity="0.45" />
+
+  <!-- 四角中式回纹装饰 -->
+  <g stroke="url(#goldMain)" stroke-width="2" fill="none" opacity="0.7" stroke-linecap="square">
+    <path d="M 32 52 L 32 32 L 52 32" />
+    <path d="M 224 52 L 224 32 L 204 32" />
+    <path d="M 32 204 L 32 224 L 52 224" />
+    <path d="M 224 204 L 224 224 L 204 224" />
+  </g>
+
+  <!-- 分布式集群节点连线（象征 Skynet Center / Game 集群拓扑） -->
+  <g stroke="url(#goldLight)" stroke-width="1.6" opacity="0.55" fill="none">
+    <line x1="128" y1="36" x2="54" y2="82" />
+    <line x1="128" y1="36" x2="202" y2="82" />
+    <line x1="54" y1="82" x2="54" y2="174" />
+    <line x1="202" y1="82" x2="202" y2="174" />
+    <line x1="54" y1="174" x2="128" y2="218" />
+    <line x1="202" y1="174" x2="128" y2="218" />
+  </g>
+
+  <!-- 中央六边战盾底衬 -->
+  <polygon points="128,42 196,81 196,161 128,208 60,161 60,81"
+           fill="url(#bronzeDark)" stroke="url(#goldMain)" stroke-width="3.2" stroke-linejoin="round" />
+  <polygon points="128,51 188,86 188,156 128,198 68,156 68,86"
+           fill="none" stroke="url(#goldMain)" stroke-width="1" opacity="0.42" />
+
+  <!-- 烽火台 / 东方古城楼主体 -->
+  <g>
+    <!-- 顶部宝顶与飞檐（上层） -->
+    <polygon points="128,64 134,74 122,74" fill="url(#goldLight)" />
+    <path d="M 86 96 Q 108 86 128 73 Q 148 86 170 96 L 160 100 L 96 100 Z"
+          fill="url(#goldMain)" />
+    <!-- 檐角上翘装饰 -->
+    <path d="M 84 95 Q 92 94 98 99 L 158 99 Q 164 94 172 95"
+          fill="none" stroke="#FFF4C8" stroke-width="1.4" stroke-linecap="round" />
+
+    <!-- 楼阁中柱与窗格 -->
+    <rect x="102" y="100" width="52" height="16" fill="#18202B" stroke="url(#goldMain)" stroke-width="1.8" />
+    <line x1="115" y1="100" x2="115" y2="116" stroke="url(#goldMain)" stroke-width="2" />
+    <line x1="128" y1="100" x2="128" y2="116" stroke="url(#goldMain)" stroke-width="2" />
+    <line x1="141" y1="100" x2="141" y2="116" stroke="url(#goldMain)" stroke-width="2" />
+
+    <!-- 下层大飞檐 -->
+    <path d="M 74 126 Q 96 121 102 115 L 154 115 Q 160 121 182 126 L 172 131 L 84 131 Z"
+          fill="url(#goldMain)" />
+
+    <!-- 城墙垛口（城垛） -->
+    <path d="M 84 132 L 94 132 L 94 138 L 104 138 L 104 132 L 116 132 L 116 138 L 122 138
+             L 122 132 L 134 132 L 134 138 L 140 138 L 140 132 L 152 132 L 152 138 L 162 138
+             L 162 132 L 172 132 L 172 172 L 84 172 Z"
+          fill="url(#goldMain)" />
+
+    <!-- 城墙内暗面刻线，增强厚重感 -->
+    <path d="M 88 144 L 168 144 L 168 168 L 88 168 Z" fill="#171E28" opacity="0.55" />
+    <line x1="88" y1="154" x2="168" y2="154" stroke="#E2B86B" stroke-width="1" opacity="0.35" />
+
+    <!-- 拱形城门与烽火光芒 -->
+    <path d="M 113 172 L 113 156 A 15 15 0 0 1 143 156 L 143 172 Z"
+          fill="#0C1016" stroke="url(#goldLight)" stroke-width="2" />
+    <!-- 城门内跃动的烽火菱晶 -->
+    <path d="M 128 148 C 134 155 135 162 128 170 C 121 162 122 155 128 148 Z"
+          fill="url(#beaconFire)" />
+    <circle cx="128" cy="161" r="3" fill="#FFF8DC" />
+
+    <!-- 底部基座横梁 -->
+    <polygon points="78,172 178,172 170,181 86,181" fill="url(#goldLight)" />
+  </g>
+
+  <!-- 6 个外围发光集群节点 -->
+  <g>
+    <circle cx="128" cy="36" r="5" fill="#10151D" stroke="#FBE6A2" stroke-width="2.2" />
+    <circle cx="128" cy="36" r="2" fill="#FFB84D" />
+
+    <circle cx="54" cy="82" r="4.2" fill="#10151D" stroke="#E2B86B" stroke-width="2" />
+    <circle cx="202" cy="82" r="4.2" fill="#10151D" stroke="#E2B86B" stroke-width="2" />
+    <circle cx="54" cy="174" r="4.2" fill="#10151D" stroke="#E2B86B" stroke-width="2" />
+    <circle cx="202" cy="174" r="4.2" fill="#10151D" stroke="#E2B86B" stroke-width="2" />
+
+    <circle cx="128" cy="218" r="5" fill="#10151D" stroke="#FBE6A2" stroke-width="2.2" />
+    <circle cx="128" cy="218" r="2" fill="#FFB84D" />
+  </g>
+</svg>

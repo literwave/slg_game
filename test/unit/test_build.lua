@@ -1,6 +1,6 @@
 -- 建造和升级：bid 是 BuildingDetail.Id，扣粮木铁石，前置看 UpgradeLimit / CreateLimit
 
-local MGR_FILE = "logic/service/agent/module/build/mgr.lua"
+local MGR_FILE = "logic/game/service/agent/module/build/mgr.lua"
 
 local function setup()
 	local env = setmetatable({}, {__index = _G})

@@ -1,6 +1,6 @@
 local skynet = require "skynet"
 require "skynet.manager"
-local mongo_module = Import("../logic/service/main_mongodb/module/save/mongo_obj.lua")
+local mongo_module = Import("../logic/game/service/main_mongodb/module/save/mongo_obj.lua")
 local function client() return mongo_module.cls_mongo_db:New() end
 local function main()
 	-- 使用独立测试库；从不修改游戏库、真实玩家或聊天记录。

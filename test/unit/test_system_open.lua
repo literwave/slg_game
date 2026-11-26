@@ -22,7 +22,7 @@ local function setup(level)
 	env.DATA_COMMON = {get_system_open_tbl = function() return SYSTEM_OPEN end}
 	env.EVENT = {emit = function(_, _, id) events[#events + 1] = id end}
 	env.USER_MGR = {try_init_user = function() return user end}
-	assert(loadfile("logic/service/agent/module/system_open/mgr.lua", "t", env))()
+	assert(loadfile("logic/game/service/agent/module/system_open/mgr.lua", "t", env))()
 	return env, user, opened, events
 end
 

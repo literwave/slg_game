@@ -6,7 +6,7 @@ local conf = {Name = "试验城", Durability = 101, TeamCount = 3,
         {rank = 2, reward = {{reward_type = 1, item_id = 2, item_count = 50}}},
         {rank = 3, reward = {{reward_type = 1, item_id = 3, item_count = 10}}}}}
 local function actor(uid, aid, seq)
-    return {uid = uid, troop_idx = 1, seq = seq or 1, name = "玩家" .. uid,
+    return {uid = uid, troop_idx = 1, seq = seq or 1, name = "玩家" .. uid, pos = {x = 8, y = 20}, city_round = 1,
         alliance = {id = aid, name = "联盟" .. aid}, side = {owner_id = uid, name = "玩家" .. uid,
             power = 100, units = {{pos = 1, kind = 1, cfg_id = 1001, level = 1, soldier = 100, count = 100, hurt = 0}}}}
 end
@@ -103,21 +103,25 @@ local function fixture(saved)
         end
         error("unexpected call " .. cmd)
     end
-    sky.send = function(_, _, cmd, uid, name, packet) sends[#sends + 1] = {uid = uid, name = name, packet = packet} end
+    sky.send = function(_, _, cmd, uid, name, packet, idx, seq)
+        if cmd == "city_evict_deploy" and fault == "delivery" then error("agent unavailable") end
+        sends[#sends + 1] = {cmd = cmd, uid = uid, name = name, packet = packet, idx = idx, seq = seq}
+    end
     local env = setmetatable({require = function(n)
         if n == "skynet" then return sky elseif n == "skynet.queue" then return queue else return require(n) end
     end, CONST = {BATTLE_UNIT = {MONSTER = 2}, BATTLE_RESULT = {WIN = 1}, MAIL_ID = {RANK_REWARD = 4}},
         DATA_COMMON = {get_city_conf = function() return conf end,
             get_monster_conf = function() return {Level = 1, Soldier = 100, Power = 100} end},
         MAP_MGR = {set_alliance_city_owner = function() end,
-            alliance_cities = {{id = 101, city_type = 1, level = 1, x = 10, y = 20, name = "试验城", radius = 1}}},
+            alliance_cities = {{id = 101, city_type = 1, level = 1, x = 10, y = 20, name = "试验城", radius = 1,
+                attackEntrances = {{x = 8, y = 20}, {x = 12, y = 20}}}}},
         TIME = {os_bj_sec = function() return 123 end},
         AOI_MGR = {upsert_alliance_city = function() end, city_watchers = function() return {[7] = true} end},
         MONGO_SLAVE = {COL = {CITY = "city"}, common_load_tbl = function() return siege.copy(saved or {}) end,
             save_doc = function(_, id, state) writes[id] = siege.copy(state) end,
             flush_sync = function() if fault == "db" then error("database down") end end},
     }, {__index = _G})
-    assert(loadfile("logic/service/world/module/city/mgr.lua", "t", env))()
+    assert(loadfile("logic/game/service/world/module/city/mgr.lua", "t", env))()
     env.init()
     return env, calls, sends, writes, mails, member,
         function(kind) fault = kind end, function(value) pause = value end, wakeups
@@ -125,8 +129,6 @@ end
 
 function T.permissions_duplicate_receipts_and_restart()
     local C, calls, _, writes, _, members = fixture()
-    members[1] = 0
-    assert(not C.target(101, 1) and not C.attack(101, actor(1, 0)))
     assert(not C.info(999))
     members[1] = 11
     local first = C.attack(101, actor(1, 11))
@@ -174,7 +176,7 @@ function T.capture_reward_outbox_survives_restart_and_own_city_rejected()
     assert(C.info(101).cityInfo.teamLeft==0 and C.info(101).cityInfo.allianceId==0)
     for seq=2,5 do C.attack(101, actor(3,33,seq)) end
     assert(C.info(101).cityInfo.allianceId == 33)
-    assert(not C.target(101, 3))
+    assert(not C.target(101, 3, {x=8,y=20}))
     fault("mail")
     C.retry_rewards()
     assert(next(C.states[101].outbox))
@@ -209,7 +211,7 @@ end
 
 function T.wall_rounds_have_no_guard_battle_and_stop_at_capture()
     local C, calls = fixture()
-    local target=C.target(101,1)
+    local target=C.target(101,1,{x=8,y=20})
     assert(target.round==1)
     for seq=1,3 do
         local a=actor(1,11,seq);a.city_round=1
@@ -229,8 +231,127 @@ function T.wall_rounds_have_no_guard_battle_and_stop_at_capture()
     assert(C.info(101).cityInfo.allianceId==11)
     local stale=actor(2,22,1);stale.city_round=1
     assert(not C.attack(101,stale), "他人攻下城池后，旧攻城指令不能攻击新一轮守军")
-    stale.city_round=C.target(101,2).round
+    stale.city_round=C.target(101,2,{x=8,y=20}).round
     assert(stale.city_round==2 and C.attack(101,stale))
+end
+
+function T.only_configured_entrances_may_preview_start_or_settle()
+    local C, calls = fixture()
+    for _, pos in ipairs({{x=10,y=20}, {x=8,y=19}, {x=8.5,y=20}, {x=12,y=22}, {x=-1,y=20}}) do
+        assert(not C.target(101,1,pos))
+        assert(not C.target_at(pos.x,pos.y,1))
+        local a=actor(1,11); a.pos=pos
+        assert(not C.attack(101,a))
+    end
+    assert(#calls==0 and not C.target(101,1))
+    local target=assert(C.target_at(8,20,1))
+    assert(target.x==10 and target.y==20 and target.entrance.x==8)
+    assert(not C.target(101,1,{x=8,y=20},2), "ownership round must match dispatch")
+    local a=actor(1,11)
+    assert(C.attack(101,a) and #calls==1)
+    a.pos={x=10,y=20}
+    assert(C.attack(101,a) and #calls==1, "committed receipt remains retrievable after departure")
+end
+
+function T.independent_players_breach_without_creating_an_alliance_or_sharing_identity()
+    local C, _, _, writes, mails, members = fixture()
+    members[1],members[2]=0,0
+    assert(C.target(101,1,{x=8,y=20}) and C.target(101,2,{x=12,y=20}))
+    C.states[101].alliance_id,C.states[101].alliance_name=44,"敌盟"
+    assert(C.target(101,1,{x=8,y=20}), "independent player may attack an enemy-owned city")
+    for seq=1,6 do
+        local uid=seq%2+1
+        assert(C.attack(101,actor(uid,0,seq)))
+    end
+    local receipt=assert(C.attack(101,actor(1,0,7)))
+    assert(receipt.breached and not receipt.captured and not receipt.continue_siege)
+    local state=C.states[101]
+    assert(state.alliance_id==0 and state.alliance_name=="" and state.round==2)
+    assert(state.team_left==conf.TeamCount and state.durability==conf.Durability)
+    local event=state.outbox['1']
+    assert(#event.rankList==2 and event.previous_owner==44)
+    assert(event.rankList[1].uid~=event.rankList[2].uid, "unallied participants rank individually")
+    for _,row in ipairs(event.rankList) do assert(row.allianceId==0 and row.allianceName=="") end
+    local stale=actor(2,0,8)
+    assert(not C.attack(101,stale), "neutral breach also invalidates the old battle round")
+    C.retry_rewards()
+    local count=0
+    for _ in pairs(mails) do count=count+1 end
+    assert(count==2 and not next(C.states[101].outbox))
+    local restarted=fixture(writes)
+    assert(restarted.info(101).cityInfo.allianceId==0)
+end
+
+function T.membership_changes_during_battle_do_not_transfer_capture_or_score()
+    for _,change in ipairs({{0,11},{11,0},{11,22}}) do
+        local C,calls,_,_,_,members,_,pause=fixture()
+        members[1]=change[1]; pause(true)
+        local receipt,err
+        local co=coroutine.create(function() receipt,err=C.attack(101,actor(1,change[1])) end)
+        assert(coroutine.resume(co) and coroutine.status(co)=="suspended")
+        members[1]=change[2]
+        assert(coroutine.resume(co) and coroutine.status(co)=="dead")
+        assert(not receipt and err=="参战身份已变化，请重新出征")
+        assert(#calls==1 and C.states[101].team_left==conf.TeamCount and not next(C.states[101].ranks))
+        assert(not next(C.states[101].receipts), "cancelled calculation must not create a committed receipt")
+    end
+end
+
+function T.placement_requires_explicit_unique_external_entrances()
+    local configs={[1]={[1]=conf}}
+    local types={COUNTY=1,COMMANDERY=1,CAPITAL=1,PASS=1}
+    local function make(points)
+        return {width=50,height=50,cities={{x=10,y=20,level=1,art='town',attackEntrances=points}},gates={}}
+    end
+    assert(not pcall(siege.placements,make(nil),configs,types,10000,50))
+    for _,points in ipairs({{},{{x=10,y=20}},{{x=8.5,y=20}},{{x=-1,y=20}},{{x=8,y=20},{x=8,y=20}}}) do
+        assert(not pcall(siege.placements,make(points),configs,types,10000,50))
+    end
+    local list=siege.placements(make({{x=6,y=20},{x=14,y=20}}),configs,types,10000,50)
+    assert(#list[1].attackEntrances==2 and siege.attack_entrance(list[1],6,20))
+end
+
+function T.capture_snapshots_deployments_and_retries_evictions_before_rewards()
+    for _, alliance in ipairs({22, 0}) do
+        local C, _, sends, writes, _, members, fault = fixture()
+        members[2] = alliance
+        local state = C.states[101]
+        state.alliance_id, state.team_left, state.durability = 11, 0, 1
+        state.deploys = {['9:2'] = {uid = 9, idx = 2, seq = 44, active = true},
+            ['9:3'] = {uid = 9, idx = 3, seq = 43, active = false}}
+        fault('delivery')
+        local receipt = C.attack(101, actor(2, alliance))
+        assert(receipt.breached and writes[101].round == 2 and not next(writes[101].deploys))
+        local event = writes[101].outbox['1']
+        assert(event.evictions['9:2'].seq == 44 and not event.evictions['9:3'])
+        assert(writes[101].alliance_id == alliance, 'neutral capture must also retain the old deployments to evict')
+        fault('mail'); C.retry_rewards()
+        local delivery
+        for _, message in ipairs(sends) do if message.cmd == 'city_evict_deploy' then delivery = message end end
+        assert(delivery and delivery.uid == 9 and delivery.name == 101 and delivery.packet == 1
+            and delivery.idx == 2 and delivery.seq == 44, 'mail failure must not block the eviction retry')
+        assert(C.states[101].outbox['1'].evictions['9:2'])
+        assert(C.ack_eviction(101, 1, 9, 2, 43) == false, 'mismatched serial cannot clear another eviction')
+        assert(C.ack_eviction(101, 1, 9, 2, 44))
+        assert(not next(C.states[101].outbox['1'].evictions), 'troop ACK is independent of reward delivery')
+        fault(nil); C.retry_rewards(); assert(not next(C.states[101].outbox))
+        C.states[101].deploys['9:2'] = {uid = 9, idx = 2, seq = 45, active = true}
+        assert(C.ack_eviction(101, 1, 9, 2, 44) and C.states[101].deploys['9:2'].active,
+            'late duplicate ACK cannot remove a newer deployment')
+    end
+end
+
+function T.reward_delivery_does_not_discard_pending_eviction_and_restart_preserves_it()
+    local C, _, _, writes = fixture()
+    C.states[101].team_left, C.states[101].durability = 0, 1
+    C.states[101].deploys = {['9:2'] = {uid = 9, idx = 2, seq = 44, active = true}}
+    C.attack(101, actor(2, 22)); C.retry_rewards()
+    assert(writes[101].outbox['1'].rewards_sent and writes[101].outbox['1'].evictions['9:2'])
+    local restarted, _, sends = fixture(writes)
+    restarted.retry_rewards()
+    assert(#sends == 1 and sends[1].cmd == 'city_evict_deploy', 'restart only retries the unacknowledged eviction')
+    assert(restarted.ack_eviction(101, 1, 9, 2, 44))
+    assert(not next(restarted.states[101].outbox))
 end
 
 return T

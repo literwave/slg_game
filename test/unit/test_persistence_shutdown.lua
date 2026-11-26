@@ -53,26 +53,44 @@ end
 
 function T.shutdown_failure_keeps_database_alive_and_can_retry()
 	local fail = true
-	local cmd, calls = service("logic/service/mcs/mcs.lua", {rpc = function(addr)
+	local cmd, calls = service("logic/game/service/mcs/mcs.lua", {rpc = function(addr)
 		if addr == ".gated" and fail then error("database unavailable") end
 	end})
 	cmd("set_ready")
 	assert(cmd("stop"):find("^stop failed"))
 	assert(cmd("status") == "stop_failed")
-	assert(#calls == 2 and calls[2].addr == ".gated", "must stop before closing MongoDB")
+	assert(#calls == 2 and calls[1].addr == ".cluster_common" and calls[2].addr == ".gated",
+		"must unregister cluster and stop gate before closing MongoDB")
 	fail = false
 	assert(cmd("stop") == "stopped")
-	local login_calls, mongo_calls = 0, 0
+	local cluster_calls, mongo_calls = 0, 0
 	for _, c in ipairs(calls) do
-		if c.addr == ".logind" then login_calls = login_calls + 1 end
+		if c.addr == ".cluster_common" then cluster_calls = cluster_calls + 1 end
 		if c.addr == ".mongodb" then mongo_calls = mongo_calls + 1 end
 	end
-	assert(login_calls == 1 and mongo_calls == 1, "retry skips already stopped services")
+	assert(cluster_calls == 1 and mongo_calls == 1, "retry skips already stopped services")
+end
+
+function T.missing_service_is_skipped_so_shutdown_can_finish()
+	local cmd, calls = service("logic/game/service/mcs/mcs.lua", {rpc = function(addr)
+		if addr == ".world" or addr == ".activity" or addr == ".union" then
+			error("call to invalid address " .. addr)
+		end
+	end})
+	cmd("set_ready")
+	assert(cmd("stop") == "stopped")
+	local mongo = 0
+	for _, c in ipairs(calls) do
+		if c.addr == ".mongodb" and c.cmd == "shutdown" then
+			mongo = mongo + 1
+		end
+	end
+	assert(mongo == 1, "missing services must not block closing MongoDB")
 end
 
 function T.gateway_retry_skips_agents_already_saved_and_exited()
 	local fail = true
-	local cmd, calls, closed, exits = service("logic/service/gated/gated.lua", {rpc = function(addr, name)
+	local cmd, calls, closed, exits = service("logic/game/service/gated/gated.lua", {rpc = function(addr, name)
 		if addr == "agent2" and name == "shutdown" and fail then error("not saved") end
 	end})
 	cmd("open", {port = 123})
@@ -89,7 +107,7 @@ end
 function T.ranking_and_world_wait_for_persistence_before_exit()
 	for _, name in ipairs({"activity", "world"}) do
 		local opts = {fail_flush = true}
-		local cmd, calls, _, exits = service("logic/service/" .. name .. "/" .. name .. ".lua", opts)
+		local cmd, calls, _, exits = service("logic/game/service/" .. name .. "/" .. name .. ".lua", opts)
 		assert(not pcall(cmd, "shutdown") and exits() == 0)
 		opts.fail_flush = false
 		cmd("shutdown")

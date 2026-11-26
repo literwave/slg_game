@@ -78,7 +78,10 @@ local function prepare(idx)
     assert(not fresh or not user.sex or user.sex == 0,
         string.format("fresh model requires a new account idx=%d uid=%s", idx, tostring(uid)))
     if not user.sex or user.sex == 0 then
-        assert(request(ws, "c2s_user_create", "s2c_user_create", {name = "p" .. idx, sex = 1}))
+        local offers = assert(user.birthZones)
+        local profile = {name = "p" .. idx, sex = 1, birthZone = offers[(idx - 1) % #offers + 1].key}
+        local created, ack = request(ws, "c2s_user_create", "s2c_user_create", profile, true)
+        assert(created and ack.name == profile.name, "character creation rejected")
     end
     if not fresh then gm(ws, "super") end
     local tickets = fresh and (math.ceil(conf.duration * 1000 / conf.interval_ms / 20) * 10 + 10) or 100000

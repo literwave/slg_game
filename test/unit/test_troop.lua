@@ -1,7 +1,7 @@
 -- 编队：count 是可用兵力，伤兵跟着武将走；校验失败要告诉客户端
 
-local MGR_FILE = "logic/service/agent/module/troop/mgr.lua"
-local BASE_FILE = "logic/service/agent/module/troop/base.lua"
+local MGR_FILE = "logic/game/service/agent/module/troop/mgr.lua"
+local BASE_FILE = "logic/game/service/agent/module/troop/base.lua"
 
 local function plain_data(data)
 	local march = data._march or {}
