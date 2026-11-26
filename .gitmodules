@@ -17,3 +17,6 @@
 [submodule "vendor/lua-cjson"]
 	path = vendor/lua-cjson
 	url = https://github.com/openresty/lua-cjson.git
+[submodule "vendor/crab"]
+	path = vendor/crab
+	url = git@github.com:xjdrew/crab.git

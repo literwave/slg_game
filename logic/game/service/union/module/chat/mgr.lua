@@ -1,6 +1,8 @@
 -- 每个频道/私聊会话保留 Global.Id=9 条；数据库确认保存后才回执、广播。
+-- 入库前用 crab 替换敏感词，历史和广播都只保留替换后的文本。
 local skynet = require "skynet"
 local queue = require "skynet.queue"
+local CHAT_FILTER = require "chat_filter"
 chat_lock = queue()
 history_loaded = {}
 
@@ -121,6 +123,7 @@ local function on_chat(user_id, packet)
 		USER_MGR.tell_me(user_id, "聊天内容长度不合法")
 		return
 	end
+	content = CHAT_FILTER.mask(content)
 	local now = TIME.os_bj_sec()
 	if now < (last_chat_time[user_id] or 0) + CONST.CHAT_INTERVAL then
 		USER_MGR.tell_me(user_id, "发言太快了")
@@ -194,6 +197,7 @@ local function handle(fn, user_id, packet)
 end
 
 function __init__()
+	CHAT_FILTER.open()
 	for_maker.c2s_chat = function(uid, packet) handle(on_chat, uid, packet) end
 	for_maker.c2s_req_chat_list = function(uid, packet) handle(on_req_chat_list, uid, packet) end
 	-- 升级到持久化版本时保住旧进程里的聊天；正常冷启动不会扫描所有会话。

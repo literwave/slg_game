@@ -509,6 +509,18 @@ function A.chat_channels()
 	assert(#hist.msgList == 1 and hist.msgList[1].content == "悄悄话")
 end
 
+function A.chat_masks_sensitive_words()
+	local t = setup()
+	t.online(1)
+	t.online(2)
+	t.req(1, "c2s_chat", {channel = 1, content = "前面B網官網后面"})
+	assert(t.last(1, "s2c_chat").msg.content == "前面****后面")
+	assert(t.last(2, "s2c_sync_chat").msg.content == "前面****后面")
+	t.clock.now = t.clock.now + 1
+	t.req(1, "c2s_chat", {channel = 1, content = "正常发言"})
+	assert(t.last(1, "s2c_chat").msg.content == "正常发言")
+end
+
 function A.chat_limits_and_history_trim()
 	local t = setup({history_max = 3})
 	t.online(1)
